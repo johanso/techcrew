@@ -11,7 +11,7 @@ import { GithubError, getCommitChecks, getGithubToken, getPullRequest, mergePull
 import { requestLearning } from "@/lib/librarian-request";
 import { collectsSignals } from "@/lib/memory-signals";
 import { askWhyRejected } from "@/lib/memory-signals-store";
-import { pickContinuedPullRequest } from "@/lib/merge-config";
+import { pickContinuedPullRequest } from "@/lib/pull-request-continuation";
 import { notify } from "@/lib/notifications";
 import { stopPullRequestPreviews } from "@/lib/sandbox/preview";
 

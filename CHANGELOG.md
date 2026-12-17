@@ -10,8 +10,19 @@ heading. See [Releasing](docs/roadmap.md#releasing).
 
 ### Changed
 - **Two spending limits per workspace instead of six agent budgets.** Settings → Spending limits (`#limits`) sets the cost of one card's run (default $3) and an optional monthly limit. A run stops when it reaches either (the agent log says "This card reached its $3.00 cap." or "This workspace reached its monthly cap of $X."), and Run and auto pickup refuse while the month's limit is reached. Runs on your Claude plan are limited by turns, not money. The per-agent budget field, budget bars and "Over budget" status are gone; AI Team's Monthly spending tile shows the workspace total and, when set, "of $X". New columns `workspaces.run_cost_cap_cents` and `monthly_cost_cap_cents` (migration 0025); `agents.monthly_budget_cents` is unused and will be dropped later.
+- **The Developer works in a local git worktree.** One bare partial clone per workspace (`<data dir>/repos`) and one
+  worktree per run (`<data dir>/worktrees`): its file tools read and write files there without committing, and at the
+  end of each round its changes become **one commit** pushed to the run's `agent/…` branch (never the default branch;
+  nothing changed, no commit). `run_tests` / `run_build` / `run_command` test the working copy as it is now, and
+  `add_dependency` writes package.json and the lockfile into it. Merging the default branch is a real `git merge`:
+  conflicts are files with markers the Developer fixes with its normal tools, then `finish_merge`. git gets the token
+  only through its environment (never on argv, in a URL or in a config file). Worktrees are removed when a run ends and
+  by the run sweeper. git is required: without it the run stops with the reason.
 
 ### Removed
+- **The API merge**: `read_conflict`, `resolve_conflict`, `lib/branch-merge.ts`, `lib/merge-config.ts`, `lib/diff3.ts`
+  and the GitHub contents/Git Data helpers only they used. `agent_runs.pending_merge` is no longer read or written
+  (dropped in a later migration).
 - **The `cn` npm package and the S3 importer.** The shadcn primitives import `cn` from `@/lib/utils`; `npm run storage:import-s3`,
   `npm run backup -- --with-s3` and `@aws-sdk/client-s3` are gone (the one-time migration from the hosted version is over;
   `npm run doctor` still warns about leftover `S3_*` variables in `.env`).

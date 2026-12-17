@@ -78,6 +78,7 @@ const TOOL_ICON: Record<string, LucideIcon> = {
   run_command: SquareTerminalIcon,
   browse_preview: GlobeIcon,
   merge_default_branch: GitMergeIcon,
+  // Older logs (the API merge before the local worktree).
   read_conflict: FileWarningIcon,
   resolve_conflict: FileCheckIcon,
   finish_merge: GitMergeIcon,

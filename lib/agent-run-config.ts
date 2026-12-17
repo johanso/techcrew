@@ -82,6 +82,7 @@ export const TOOL_LABEL: Record<string, string> = {
   run_command: "Ran",
   add_dependency: "Added a package",
   merge_default_branch: "Merged the default branch",
+  // read_conflict and resolve_conflict: tools before the local worktree, kept for older agent logs.
   read_conflict: "Read a conflict",
   resolve_conflict: "Resolved a conflict",
   finish_merge: "Finished the merge",

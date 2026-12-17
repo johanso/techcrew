@@ -104,9 +104,10 @@ Agent turn ─▶ run_tests / run_build / run_command          (lib/agent-tools.
 | `run_build` | Same, when a build command is saved | The build command |
 | `run_command` | Same | One line the agent writes (≤ 300 characters), e.g. one test file or the type checker |
 
-| `add_dependency` | Development (it runs no code; the sandbox on is what allows dependency changes, manifests included) | `npm install --package-lock-only --ignore-scripts` for one package, then a commit of package.json and the lockfile |
+| `add_dependency` | Development (it runs no code; the sandbox on is what allows dependency changes, manifests included) | `npm install --package-lock-only --ignore-scripts` for one package, then package.json and the lockfile written into the Developer's worktree |
 
-The first three run on the working branch's latest commit. The stage protocol changes with them: the Developer is told to
+The first three run, for the Developer, its working copy as it is now (below), and for the Tester the branch's latest
+pushed commit. The stage protocol changes with them: the Developer is told to
 run the tests and the build and fix what it broke before `submit_work`; the Tester runs them itself and fails the card
 when they fail. Reviewers, Security and the Lead never get them.
 
@@ -115,6 +116,34 @@ Developer or the Tester while the sandbox is on, and says "can't run code" other
 
 The agent log records each call as the command plus its first line ("Passed: npm test (exit 0, 3.1 s)"), never the
 output: it's the repository's. Failed and timed-out runs show as failures.
+
+## The Developer's working copy
+
+The Developer works in a local git worktree (`lib/git-workspace.ts`), not through GitHub's contents API:
+
+```
+<data dir>/repos/<workspaceId>.git      one bare partial clone per workspace (--filter=blob:none), fetched before each round
+<data dir>/worktrees/<runId>            one worktree per run, on local branch techteam/run-<id>,
+                                        from origin/<agent branch> (else origin/<default branch>)
+```
+
+- **File tools** (`list_files`, `read_file`, `search_code`, `write_file`, `replace_in_file`, `delete_file`) read and
+  write the worktree. Paths go through `resolveWorktreePath` (inside the worktree, no `..`, nothing in `.git`, no
+  symbolic link or junction on the way), then the usual guards (`lib/repo-paths.ts`). Writes make no commit.
+- **End of a round**: after `submit_work` (or when the Developer ran out of turns) one step commits everything
+  (`<KEY>: <title>`, then the summary) and pushes `HEAD:refs/heads/<agent branch>`. Nothing changed: no commit. The push
+  target is checked in code (`pushRefspec`): only the run's `agent/…` branch, never the default branch. A retry finds
+  nothing to commit and the push is a no-op.
+- **Sandbox runs** for the Developer test the worktree as it is, uncommitted edits included: a temporary index
+  (`GIT_INDEX_FILE`) takes `git add -A` and `git write-tree`, and `git archive --format=tar.gz --prefix=repo/ <tree>` is
+  streamed into the prepare container exactly like GitHub's tarball. The real index and the branch don't change.
+- **Merging the default branch** is `git merge` in the worktree (`merge_default_branch`, `finish_merge`): conflicts are
+  files with git's markers that the Developer fixes with its file tools; lockfiles take the default branch's version; a
+  protected path, a binary file, a manifest without the sandbox or more than 20 conflicts abort the merge.
+- **The token** is never on argv, in a URL or in `.git/config`: git gets it as `TECHTEAM_GIT_TOKEN` in an allowlisted
+  environment, through a credential helper that echoes it on `get` (docs/security.md).
+- **Cleanup**: `finishRun` removes the worktree; the run sweeper (every 5 min) removes worktrees of runs that aren't
+  active. git is required (`npm run doctor` checks it); without it the run stops with the reason.
 
 ## Adding a package
 
@@ -125,15 +154,15 @@ fail in CI and in the sandbox.
 ```
 add_dependency { name: "@fontsource/inter", version: null, dev: false }
   └─ validate: npm name; exact version, one simple range or latest (null)    parseDependencyArgs
-  └─ root files of the branch's latest commit: package.json, and npm's lockfile or none; pnpm, Yarn and Bun
+  └─ root files of the Developer's worktree: package.json, and npm's lockfile or none; pnpm, Yarn and Bun
      lockfiles are refused with a message for the agent's result             dependencyPlan
   └─ volume techteam-deps-run-<id> (its own, removed afterwards)            lib/sandbox/docker.ts addPackageInSandbox
-       1. prepare (network on, like every install): unpack the tarball, then
+       1. prepare (network on, like every install): unpack the worktree's tarball, then
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-prod|--save-dev '<name>@<version>'
        2. read (network off): package.json and the lockfile back as JSON, ≤ 20 MB each
   └─ package.json declares it in the right section, the lockfile pins it    dependencyChange
-  └─ one commit through the GitHub API (blobs, tree, commit, fast-forward the branch)   commitFiles
-  └─ "Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): committed package.json and package-lock.json to …"
+  └─ both files written into the worktree (committed with the round)
+  └─ "Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): wrote package.json and package-lock.json in your working copy …"
 ```
 
 - **Lockfile only.** npm resolves the package and rewrites both files without downloading tarballs or running any
@@ -142,13 +171,13 @@ add_dependency { name: "@fontsource/inter", version: null, dev: false }
   the call, and the hourly sweep catches leftovers.
 - **npm only.** A repository with `pnpm-lock.yaml`, `yarn.lock` or `bun.lock(b)` is refused (the other lockfile would
   go stale); the agent says in its result which package is needed. Without any lockfile only package.json is
-  committed, as the repository does today. The repository's `.npmrc` applies (`save-exact`, `legacy-peer-deps` …).
+  written, as the repository does today. The repository's `.npmrc` applies (`save-exact`, `legacy-peer-deps` …).
 - **Fonts**: a font the card names is added as a bundled package (`@fontsource/<font>` or `@fontsource-variable/<font>`)
   and imported, so it ships with the build and loads in the preview, which has no internet (a Google Fonts `<link>` or
   `next/font/google` would fall back or fail there), and visitors never call a font host. The owner names the font in
   the card; agents don't pick one.
-- **Errors** come back as text: npm's failure (a 404, a peer conflict) as the end of its output; a branch that moved
-  while npm worked as "call add_dependency again" (the ref only fast-forwards); nothing new to commit as "already in".
+- **Errors** come back as text: npm's failure (a 404, a peer conflict) as the end of its output; an open merge as
+  "finish it first"; nothing new as "already in".
 - **Agent log**: the package (`@fontsource/inter@latest`) and the first line, never npm's output.
 
 ## Settings → Sandbox

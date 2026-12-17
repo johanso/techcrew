@@ -128,7 +128,7 @@ import {
   getPullRequest,
   hasActionsWorkflows,
 } from "@/lib/github";
-import { continuationNote } from "@/lib/merge-config";
+import { continuationNote } from "@/lib/pull-request-continuation";
 import { agentLogHref, notify } from "@/lib/notifications";
 import { interruptedNotice } from "@/lib/run-recovery-config";
 import { noreplyEmail } from "@/lib/user-identity";

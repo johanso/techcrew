@@ -119,15 +119,24 @@ The pipeline acts on the repository with the workspace owner's token, so its gua
   sandbox on (`dependenciesAllowed`), where `add_dependency` resolves packages with `--ignore-scripts`; the risk floor
   still rates any dependency change medium or higher.
   Paths with `..`, empty segments or a leading `/` are rejected. The rules live in `lib/repo-paths.ts` and cover the
-  merge tools too.
-- **Merging the default branch** (`merge_default_branch`, `lib/branch-merge.ts`): the merge commit only moves the
-  run's own branch, fast-forward only (`force: false`), and only if neither head moved since the merge started. A
-  conflict on a protected path, a link or submodule, or a manifest without *Manage dependencies* refuses the whole
-  merge before anything is written; resolutions go through the same path rules and are refused while they still hold
-  conflict markers. Lockfiles always take the default branch's version (never agent-written). File contents are never
-  stored or logged: the open merge (`agent_runs.pending_merge`) keeps commit and blob shas, `read_conflict` recomputes
-  the markers from the blobs, and the agent log keeps paths and outcome lines. No clone, no container: the token never
-  leaves the app.
+  merge too. In the Developer's worktree every path is also resolved on disk (`lib/worktree-paths.ts`): outside the
+  worktree, through a symbolic link or junction, or in `.git` (any case) is refused, the guards also run on the
+  lowercase path (case-insensitive disks), and the round's commit refuses staged changes to a protected path.
+- **The Developer's git working copy** (`lib/git-workspace.ts`): git authenticates with the owner's token through a
+  credential helper that reads `TECHTEAM_GIT_TOKEN` from the child's environment and answers only `get`. The token is
+  never on argv (a unit test checks the command builder), in the remote URL (`https://github.com/<owner>/<repo>.git`),
+  in `.git/config`, in a file, in an error message (git's output is scrubbed) or in a log. The child's environment is
+  an allowlist (PATH, HOME/USERPROFILE, SYSTEMROOT, TEMP/TMP and a few for the shell), with `GIT_TERMINAL_PROMPT=0`,
+  no system config and an empty global config of ours, so the owner's credential helpers, hooks and settings never
+  apply; the owner's credential helpers are also cleared on the command line. git runs with argument arrays (no shell
+  for our arguments) and deadlines. A round pushes only `HEAD` to the run's `agent/…` branch (`pushRefspec` refuses
+  anything else, the default branch included), never forced. Worktrees are removed when the run ends and by the
+  sweeper, which deletes only folders under `<data dir>/worktrees/`.
+- **Merging the default branch** (`merge_default_branch`, the Developer's worktree): `git merge` of the fetched default
+  branch. A conflict on a protected path, a binary file or a manifest without the sandbox, or more than 20 conflicts,
+  aborts the whole merge before anything is committed; lockfiles always take the default branch's version (never
+  agent-written); `finish_merge` refuses while a conflicted file still has markers, and a merge left unresolved at the
+  end of a round is aborted, never committed. The merge commit goes out with the round's push, fast-forward only.
 - **Adding a package** (`add_dependency`: the Developer with *Write code* and *Manage dependencies*, sandbox on): the
   name and version are validated before anything runs (`lib/sandbox/dependency-config.ts`: npm names only; an exact
   version, one simple range or `latest`; no URLs, git, `file:`, `link:`, aliases or tags) and reach the shell single

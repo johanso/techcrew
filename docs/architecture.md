@@ -108,11 +108,14 @@ lib/                         Server logic (most files start with `import "server
   agent-loop.ts              One model turn with function tools (OpenAI Responses, Anthropic Messages or OpenRouter
                              Chat Completions)
   agent-simulated.ts         Scripted agents for AGENTS_SIMULATED=true
-  agent-tools.ts             Agent tools on the GitHub API, chosen by the stage and the environment; search_skill/read_skill;
-                             list_references/read_reference; the merge tools
+  agent-tools.ts             Agent tools, chosen by the stage and the environment: the Developer's on its local worktree,
+                             the others' on the GitHub API; search_skill/read_skill; list_references/read_reference
   repo-paths.ts              Which paths agents may write (protected paths, manifests, lockfiles)
-  branch-merge.ts            merge_default_branch and conflict resolution through the Git Data API
-  merge-config.ts, diff3.ts  Pure: the merge's tree plan, rules, answers and briefs; the three-way line merge
+  worktree-paths.ts          A tool's path resolved inside the worktree (no link, nothing in .git)
+  git-workspace.ts           The Developer's git working copy: bare partial clone per workspace, worktree per run,
+                             sandbox tarball from the working tree, git merge, one commit + push per round, cleanup
+  git-workspace-config.ts    Pure: folders, git argv/env (token only in the environment), push target, merge rules
+  pull-request-continuation.ts  Pure: which open PR a new run continues, and the brief that says so
   pull-requests.ts           Agent PRs: merge, Tester follow-up on conflicts/failing builds, runs that continue a PR
                              (createCardRun), refresh, list
   openai.ts                  OpenAI client and cost accounting

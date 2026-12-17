@@ -201,8 +201,8 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   safe-redirect.ts        isSafeRedirectPath.
   github-client-id.ts     DEFAULT_GITHUB_CLIENT_ID + resolveGithubClientId (GITHUB_CLIENT_ID wins).
   current-user.ts         getCurrentUser() / requireUser(returnTo): verifies the session cookie, loads the `users` row.
-  github.ts               GitHub REST + connection persistence (saveGithubConnection is the only token writer); commitFiles (several files, one commit); the
-                          merge's Git Data calls (mergeIntoBranch, getTreeEntries, getBlob / createBlob, commitTree).
+  github.ts               GitHub REST + connection persistence (saveGithubConnection is the only token writer). Agents' code
+                          changes never go through it: they are pushed from the local worktree (git-workspace.ts).
   crypto.ts               encrypt / decrypt for secrets at rest (key from secrets.ts).
   ai-keys.ts              AI provider keys: getAIKeys (owner's account key, else env; keyInUse),
                           getProviderKeyViews (masked), verifyProviderKey, saveProviderKey / removeProviderKey (the
@@ -365,20 +365,27 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   agent-request-params.ts Pure: request knobs per model and stage (modelKnobs: the catalog's efforts and verbosity,
                           MODEL_EFFORTS overrides; STAGE_EFFORT, openAIRequestParams, claudeEffort, openRouterRequestParams):
                           only parameters a model is known to accept.
-  agent-tools.ts          Agent tools on the GitHub API, chosen by the stage and the environment (toolsFor,
-                          dependenciesAllowed: the Developer with the sandbox on); search_skill / read_skill when the
-                          agent has skills; list_references / read_reference when the card has references; the
-                          Developer's merge tools (branch-merge.ts);
-                          toolStep() (a call → agent log step; never stores file contents).
+  agent-tools.ts          Agent tools, chosen by the stage and the environment (toolsFor, dependenciesAllowed: the Developer
+                          with the sandbox on). The Developer's list/read/search/write/replace/delete act on its local
+                          worktree (no commit), merge_default_branch / finish_merge merge with git; every other stage
+                          reads GitHub. search_skill / read_skill when the agent has skills; list_references /
+                          read_reference when the card has references; toolStep() (a call → agent log step; never stores
+                          file contents).
   repo-paths.ts           Pure: which paths agents may write (protected paths, manifest gate, lockfiles), cleanRepoPath.
-  branch-merge.ts         merge_default_branch / read_conflict / resolve_conflict / finish_merge: GitHub's merge API,
-                          else a merge planned from the three trees, kept in agent_runs.pending_merge (shas only),
-                          committed with two parents, fast-forward only. mergeWriteBlock, clearPendingMerge.
-  merge-config.ts         Pure: planMerge (tree plan), routeConflict (agent / lockfile / refused), PendingMerge, the
-                          tools' answers, pickContinuedPullRequest (own PR, else the one a follow-up card is for),
+  worktree-paths.ts       resolveWorktreePath: a tool's path inside the run's worktree (no `..`, nothing in .git in any
+                          case, no symbolic link or junction on the way). Tested on real folders.
+  git-workspace-config.ts Pure: the clone and worktree folders, gitArgs (our credential helper reads the token from
+                          TECHTEAM_GIT_TOKEN: never on argv) + gitEnv (allowlist), remoteUrl (no credentials), localBranch,
+                          pushRefspec (only the run's agent/ branch), roundCommitMessage, routeConflict / planConflicts
+                          (lockfiles take the default branch's, protected paths, binaries, manifests without the sandbox
+                          and > 20 conflicts refuse), hasConflictMarkers, the merge tools' answers. Tested.
+  git-workspace.ts        The Developer's working copy: one bare partial clone per workspace (`<data dir>/repos/<id>.git`),
+                          one worktree per run (`<data dir>/worktrees/<runId>`): prepareWorktree / ensureWorktree,
+                          list/search, worktreeArchive (the working tree as the sandbox's tarball, via a temporary index),
+                          mergeDefault / finishMerge (git merge), commitAndPush (end of a round), removeRunWorktree,
+                          sweepWorktrees. Idempotent (each turn is a retryable step). Tested on real repositories.
+  pull-request-continuation.ts Pure: pickContinuedPullRequest (own PR, else the one a follow-up card is for),
                           continuationNote (the brief of a run that continues a PR). Tested.
-  diff3.ts                Pure: mergeText (three-way line merge, Myers matching, zdiff3-style markers), matchLines,
-                          conflictMarkerLines. Tested, also against git (branch-merge.test.ts runs on a real repository).
   pull-requests.ts        Agent PRs: mergeAgentPullRequest (mergeable + CI green, else Tester follow-up card),
                           mergeManually (user merge: card or PR page), refreshOpenPullRequests, createCardRun (Run and
                           auto pickup: getRerunPullRequest + adoptPullRequest, also for a follow-up card),
@@ -408,7 +415,8 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   inngest/run-sweep.ts    runSweep: every 5 min, `sweepStaleRuns` (lib/run-sweep.ts) ends runs left behind when TechTeam
                           stopped (`failure.kind = "interrupted"`, via `stopInterruptedRun`; rules in
                           lib/run-recovery-config.ts: isStaleRun, 30 min without a sign of life, never `waiting`,
-                          needs_info or awaiting_merge). Tested.
+                          needs_info or awaiting_merge). Tested. Then `sweepRunWorktrees` removes the git worktrees of
+                          runs that aren't active any more (only under `<data dir>/worktrees/`).
   inngest/memory-librarian.ts memoryLibrarianAuto (debounces `memory/learn.auto`, 3 min) and memoryLibrarian
                           (`memory/learn.requested`, one per workspace, no retries).
   setup-status.ts / setup.ts  The "Get started" checklist: pure steps (setupSteps) + the server facts (getSetupStatus:
@@ -493,6 +501,8 @@ Where new code goes:
 
 **Secrets & external services**
 - GitHub tokens are stored only via `saveGithubConnection` (encrypted) and read only via `getGithubToken`. Never send a token, ciphertext or storage key to the client.
+  git gets the token only through `lib/git-workspace.ts` (`TECHTEAM_GIT_TOKEN` in the child's environment, read by the
+  credential helper of `gitArgs`): never put it on argv, in a remote URL, in a git config or in a message.
 - AI provider keys are stored only via `saveProviderKey` (verified with the provider, encrypted, on the account, used by
   every workspace the user owns; the environment's key only covers a provider the account has none for) and read only via
   `getAIKeys`. The client only ever gets `ProviderKeyView` (masked hints + the source in use); the show/hide eye applies to what the
@@ -799,8 +809,9 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     only from `lib/agent-request-params.ts`, per model: never send OpenRouter a parameter its `/models` doesn't list
     (`require_parameters` would leave no host); an OpenAI 400 on an optional knob retries the turn without it.
   - **Sandbox** (`lib/sandbox/`, [`docs/sandbox.md`](docs/sandbox.md)): with Settings → Sandbox on, the
-    Developer and the Tester get `run_tests` / `run_build` / `run_command` on the branch's latest commit. The repository
-    goes in as a tarball (never a token); install has network, the command never does; one volume per run, removed in
+    Developer and the Tester get `run_tests` / `run_build` / `run_command`: the Developer's run its worktree as it is
+    now (`worktreeArchive`: a tree written through a temporary index, then `git archive`; nothing is committed), the
+    Tester's the branch's pushed commit (GitHub's tarball). The repository goes in as a tarball (never a token); install has network, the command never does; one volume per run, removed in
     `finishRun`. The install step (and a preview's) runs on `techteam-sandbox` (`SANDBOX_NETWORK`, icc off, a fixed
     subnet that `deploy/setup.sh` keeps off private ranges in DOCKER-USER) with public resolvers mounted over
     `/etc/resolv.conf` (Docker's DNS doesn't answer under gVisor and `--dns` doesn't change that). Never add a container
@@ -815,8 +826,8 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   - **Adding a package** (`add_dependency`, [`docs/sandbox.md`](docs/sandbox.md#adding-a-package)): development stage
     with the sandbox on (`dependenciesAllowed`). Validated name/version
     (`parseDependencyArgs`), npm only (`dependencyPlan`), `npm install --package-lock-only --ignore-scripts` in the
-    prepare container on its own volume (`addPackageInSandbox`), files read back without network, one commit through
-    `commitFiles` (Git Data API, fast-forward only). Never let an agent edit a lockfile by hand to add a package. The
+    prepare container on its own volume (`addPackageInSandbox`, fed the worktree's tarball), files read back without
+    network and written into the worktree (committed with the round). Never let an agent edit a lockfile by hand to add a package. The
     protocol (`DEPENDENCY_GUIDANCE`) is shown only to a Developer with the tool: fonts the card names go in as bundled
     packages (`@fontsource/…`), never a font host `<link>`; agents don't pick fonts.
   - **Previews** (Settings → Sandbox → Previews, `SANDBOX_PREVIEW_DOMAIN` on a remote host; local: `127.0.0.1`): after the CI gate passes, a
@@ -844,26 +855,36 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     switched for the user. With a browser and images or links, the Tester's protocol compares the preview with them
     (closest viewport, light and dark; a clear mismatch is a test fail).
   - **Tools come from the stage** (`toolsFor` in `lib/agent-tools.ts`): there are no per-agent permissions. Every stage
-    reads the repository; the Developer writes and merges on its branch; Review, Security, Approval and Testing get the
+    reads the repository; the Developer writes and merges in its local worktree; Review, Security, Approval and Testing get the
     diff and the checks; the environment adds the rest (sandbox, previews, references, notes, skills). Adding a
     capability = a tool given to a stage there, not a prompt instruction. ("Skills" are knowledge, not capabilities: see
     Agent skills below.) The limits are the environment's: agents never write `.github/workflows/`, `.env*` (except
     `.env.example`) or `.git/`, `.techteam/` (the Brain's notes); manifests change only where `dependenciesAllowed` (the
     Developer with the sandbox on, which also gives it `add_dependency`). The rules live in `lib/repo-paths.ts`
     and apply to merge resolutions too. Tool output is untrusted data — the stage protocol in `systemPrompt` says so.
-  - **Merging the default branch** (`lib/branch-merge.ts`, the Developer on its branch): `merge_default_branch`
-    tries GitHub's merge API (`POST /merges`: a real merge commit); on a conflict it plans the merge from the merge base's,
-    the branch's and the default branch's trees (`planMerge`), merges overlapping-but-compatible files line by line
-    (`mergeText`), takes the default branch's lockfiles, and refuses (nothing changed, the owner merges) protected
-    paths, links/submodules, binary or > 200 KB files, manifests without the sandbox (`dependenciesAllowed`) and more than 20 conflicts. The
-    rest wait in `agent_runs.pending_merge` (shas only; resolutions are blobs in the repository): `read_conflict` shows a
-    file with markers (recomputed, never stored), `resolve_conflict` refuses leftover markers and stores a blob,
-    `finish_merge` commits the default branch's tree + the branch's own changes + the resolutions with parents [branch
-    head, default head] and moves the ref fast-forward only; either head moving drops the merge (start over). While a
-    merge is open the write tools and `add_dependency` are refused; each development stage starts with none. The Tester's
-    pre-check **Merges cleanly** fails a PR GitHub reports as conflicting, so it goes back to the Developer. GitHub
-    refuses merges that bring in workflow changes without the `workflow` scope: the tool says so, the owner updates
-    the branch.
+  - **The Developer's working copy** (`lib/git-workspace.ts`, [`docs/sandbox.md`](docs/sandbox.md#the-developers-working-copy)):
+    a `worktree-<round>` step before each development stage fetches the workspace's bare partial clone and makes (or
+    catches up) the run's worktree on a local branch `techteam/run-<id>`, from the remote agent branch (else the
+    default branch). The file tools change files there without committing; a `push-<round>` step after `submit_work`
+    commits everything once (`roundCommitMessage`: card key and title, then the summary; nothing changed → no commit)
+    and pushes `HEAD:refs/heads/<agent branch>` only (`pushRefspec` refuses anything else, the default branch included).
+    `settleOutOfTurns` commits and pushes first too, so an out-of-turns round keeps its work. Every step is idempotent and
+    reloads from disk. git is required: without it the run stops through `stopRun`; there is no contents-API fallback.
+    **The token** reaches git only as `TECHTEAM_GIT_TOKEN` in the child's allowlisted environment, read by our credential
+    helper (`gitArgs`): never on argv, in a remote URL, in `.git/config`, a file, an error or a log; the owner's global and
+    system git config are not read (`GIT_CONFIG_GLOBAL` = an empty file of ours). Before the write guards, every path goes
+    through `resolveWorktreePath` (inside the worktree, no link, nothing in `.git`); the guards also run on the lowercase
+    path, and the round's commit refuses staged changes to protected paths whatever made them. `finishRun` removes the
+    worktree; the run sweeper removes orphans.
+  - **Merging the default branch** (`merge_default_branch` / `finish_merge`, the Developer in its worktree): uncommitted
+    work is committed first, then `git fetch` + `git merge --no-ff origin/<default>`. Clean → a real merge commit,
+    pushed with the round. Conflicts → `planConflicts`: lockfiles take the default branch's version, a protected path, a
+    binary file, a manifest without the sandbox or more than 20 conflicts abort the merge (the owner merges); the rest
+    keep git's markers and the Developer fixes them with its file tools. `finish_merge` refuses while a conflicted file
+    still has markers, then commits the merge (or aborts it). A merge still unresolved at the end of the round is
+    aborted, never committed with markers. The Tester's pre-check **Merges cleanly** fails a PR GitHub reports as
+    conflicting, so it goes back to the Developer. GitHub refuses a push that brings in workflow changes without the
+    `workflow` scope: the run stops with GitHub's answer and the owner updates the branch.
   - **Each agent picks its company and model** (AI Team → Configure: a Company select, then that company's current
     catalog models via `pickerModels`; changing company picks the closest tier, `agentModelFor`). `agents.model` is the
     model's route id and its company follows from it (`modelProvider`); read it with `activeAgentModel(row)`. Every
@@ -1079,7 +1100,7 @@ generated in the data folder). A new variable goes in `docs/setup.md`, `.env.exa
 | `TECHTEAM_PORT`, `TECHTEAM_INNGEST_PORT` | Ports of the app and the Inngest Dev Server for `start:local` and `doctor` (defaults 3000 and 8288). `npm run dev` always uses the defaults. |
 | `GITHUB_CLIENT_ID` | Optional. Client id of the GitHub OAuth App used for sign-in (Device Flow enabled); default: the project's app (`lib/github-client-id.ts`). Public; there is no client secret and no callback URL. |
 | `TOKEN_ENCRYPTION_KEY` | Optional. Encrypts GitHub tokens and AI provider keys (`openssl rand -base64 32`); unset, a key is generated in `<TECHTEAM_DATA_DIR>/encryption.key`. Moving to another computer needs that file (or this value), otherwise reconnect GitHub and re-enter the AI keys. |
-| `TECHTEAM_DATA_DIR` | Where files (logos, screenshots, references) are kept: `<dir>/files`. Default `~/.techteam/data`. |
+| `TECHTEAM_DATA_DIR` | Where files (logos, screenshots, references) are kept: `<dir>/files`, and the Developer's git clones and worktrees (`<dir>/repos`, `<dir>/worktrees`). Default `~/.techteam/data`. |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | Optional fallback for a company the owner saved no account key for (Settings → AI). |
 | `SANDBOX_DOCKER_HOST`, `SANDBOX_IMAGE` | Agent sandboxes: a remote Docker host (`ssh://…` to a VPS set up with `deploy/setup.sh`, or the local socket on it). Unset: this computer's Docker (after `npm run sandbox:setup`), else Settings → Sandbox can't be switched on. `TECHTEAM_SANDBOX=off` switches the sandbox off (not in `.env.example`). |
 | `SANDBOX_PREVIEW_DOMAIN`, `SANDBOX_BROWSER_IMAGE` | PR previews at `pr-<n>-<random>.<domain>` (wildcard DNS to the sandbox host) and the sandbox browser image (the Tester's browser, link captures). Unset domain: previews can't be switched on. |

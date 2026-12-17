@@ -121,7 +121,7 @@ erDiagram
         jsonb approval "Lead + final risk"
         jsonb test_report
         jsonb ci
-        jsonb pending_merge "open merge, shas only"
+        jsonb pending_merge "unused"
         int rework_rounds
     }
     agent_run_steps {
@@ -555,7 +555,7 @@ shows each card's latest run.
 | `approval` | jsonb | yes | | `LeadDecision`: decision (`approve` / `request_changes`), final risk (`low`/`medium`/`high`, already raised to `riskFloor`), risk reasons, summary, required changes (source, path, detail). |
 | `test_report` | jsonb | yes | | `TestReport`: verdict, summary, checks (failed pre-checks included). Cleared when the Lead requests changes (that round's tests never ran). |
 | `ci` | jsonb | yes | | `CiResult[]`, one per development round: state (waiting, passed, failed, none, timed_out), commit, number of checks, failing checks (name, conclusion, link) and those failing on the default branch too. Never logs. |
-| `pending_merge` | jsonb | yes | | `PendingMerge` (`lib/merge-config.ts`): the Developer's open `merge_default_branch` with conflicts left: branch and default branch, both heads, merge base, the default head's tree, the planned tree entries (path, mode, sha), automatically merged files, lockfiles taken from the default branch, and each conflict with its resolution (a blob sha, or null for a deletion). Shas only, never file contents. Cleared on `finish_merge` (commit or abort), when a head moved, and when a development stage starts. |
+| `pending_merge` | jsonb | yes | | Unused since the restructure ([improvement plan](improvement-plan.md) part 2): merges now happen in the Developer's local git worktree (`lib/git-workspace.ts`), so nothing is stored between tool calls. Kept (additive-only while the dev database is shared with older branches); dropped in a later migration. |
 | `rework_rounds` | integer | no | `0` | Development rounds after the first (max `MAX_REWORK_ROUNDS` = 2). |
 | `error` | text | yes | | Why it stopped, or the analyst's question (`needs_info`). Shown on the card. |
 | `answer` | text | yes | | The owner's answer to the analyst's question (`needs_info` runs, `answerCardAction`). Later runs of the card read it into their prompts. |

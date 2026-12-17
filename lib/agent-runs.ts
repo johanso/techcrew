@@ -500,6 +500,7 @@ export type RunLog = {
   ci: CiResult[];
 };
 
+// resolve_conflict: older runs (before the local worktree).
 const WRITE_TOOLS = new Set(["write_file", "replace_in_file", "delete_file", "resolve_conflict"]);
 
 /**

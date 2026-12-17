@@ -6,7 +6,6 @@ import type { AnalystBrief, LeadDecision, ReviewReport, RunFailure, SecurityRepo
 import type { SkillScan } from "@/lib/agent-skills-config";
 import type { RunWaiting } from "@/lib/cli-agents-config";
 import type { CiResult } from "@/lib/ci-gate";
-import type { PendingMerge } from "@/lib/merge-config";
 import type { LibrarianState, ProposalEvidence, ProposalNote, ProposalTarget } from "@/lib/memory-proposals";
 import type { RejectionPromptState, SignalPayload } from "@/lib/memory-signals";
 import type { Effort, ModelPricing } from "@/lib/model-catalog-config";
@@ -480,9 +479,9 @@ export const agentRuns = pgTable(
     ci: jsonb("ci").$type<CiResult[]>(),
     // The run's live preview on the sandbox host (Settings → Sandbox → Previews), started after the CI gate.
     preview: jsonb("preview").$type<RunPreview>(),
-    // merge_default_branch waiting for the Developer to resolve conflicts (shas only, never file contents); cleared
-    // when the merge is committed or aborted, and when a development stage starts.
-    pendingMerge: jsonb("pending_merge").$type<PendingMerge>(),
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration. (The API merge's open
+    // merge; merges now happen in the Developer's local git worktree.)
+    pendingMerge: jsonb("pending_merge").$type<unknown>(),
     // Development rounds after the first one (the Lead or the tests sent the work back).
     reworkRounds: integer("rework_rounds").notNull().default(0),
     // Why the run stopped (failed / needs info / merge blocked), in words for the user.

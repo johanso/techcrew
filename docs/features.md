@@ -345,7 +345,7 @@ Review, so the board still has six columns:
 | Column (phase) | Agent | What happens |
 | --- | --- | --- |
 | Analysis | Analyst | Reads the card and the code (read-only). Hands it to the Developer with acceptance criteria, a plan, relevant files and notes, or asks one question (**needs info**: comment on the GitHub issue with *Comment on issues*, card back to Todo). |
-| In Development | Developer | Creates `agent/<key>-<slug>` from the default branch and commits to it through the GitHub API (write, edit, delete files). Then a pull request is opened (`Closes #<issue>` for GitHub cards). |
+| In Development | Developer | Creates `agent/<key>-<slug>` from the default branch and works in a local git worktree of it (write, edit, delete files; [sandbox.md](sandbox.md#the-developers-working-copy)); its changes become one commit per round, pushed to the branch. Then a pull request is opened (`Closes #<issue>` for GitHub cards). |
 | In Development (CI) | — | The **CI gate**: the card waits ("Waiting for CI on PR #n…") until every check on the pushed commit finishes, polling every 30 s for up to 15 minutes. A check the change broke sends the work straight back to the Developer with each failing check's annotations and the end of its job log; nobody reviews a red build. A check that fails on the default branch too doesn't block. No CI in the repository (no workflow in `.github/workflows/` and no check within about a minute): it moves on. Still running at 15 minutes: review starts and the merge waits for CI. |
 | In Review (review) | Reviewer + Security, in parallel | The **Reviewer** reads the diff for correctness and conventions against the acceptance criteria: approve or request changes with file-level findings. Only for what the developer can fix in code: checks that need a browser or device are listed as manual checks and never block. **Security** reads the same diff for leaked secrets, injection, missing auth checks, unsafe permissions and risky dependencies: each finding has a severity (critical, high, medium, low), a category, the file and the fix. Both post on the PR. After rework each gets its earlier findings and checks those. |
 | In Review (approval) | Lead | Reads both reviews and the measured diff (files, changed lines) and decides: **approve** or **request changes** (a list of what must change, with its source). Rates the change's **risk** — low, medium or high — with reasons; the pipeline raises it to a floor it can't talk away (below). Posted on the PR. |
@@ -382,22 +382,19 @@ Review, so the board still has six columns:
   manifests can't be written. CI workflows, `.env*` files (except `.env.example`), `.git/` and `.techteam/` can never
   be written.
   With the sandbox on, *Manage dependencies* plus *Write code* gives the Developer `add_dependency`: npm adds one
-  package in the sandbox and package.json and the lockfile are committed together (npm repositories only;
+  package in the sandbox and package.json and the lockfile are written into its working copy together (npm repositories only;
   [sandbox.md](sandbox.md#adding-a-package)). A font the card names is added this way (`@fontsource/…`) and imported,
   never linked from a font host; agents don't pick fonts the card doesn't name.
-- **Merging the default branch** <a id="merging-the-default-branch"></a> (*Write code*, Developer, on the run's branch):
-  `merge_default_branch` brings the default branch's latest commits into the branch as a merge commit with two
-  parents, so the PR merges cleanly. GitHub merges it in one call when nothing conflicts. Otherwise files whose changes
-  don't overlap merge automatically, lockfiles take the default branch's version (with *Manage dependencies* and the
-  sandbox, the Developer re-adds its packages with `add_dependency`), and each remaining file is resolved by the
-  Developer: `read_conflict` (the file with `<<<<<<<` your branch / `|||||||` merge base / `=======` / `>>>>>>>`
-  default branch sections), `resolve_conflict` (the whole merged file; leftover markers are refused) and `finish_merge`
-  (commit, or abort). The commit lands only if neither branch moved since the merge started. Refused, with a message the
-  Developer passes on: protected paths, symbolic links and submodules, binary files or files over 200 KB, manifests
-  without *Manage dependencies*, more than 20 conflicting files, and (GitHub's rule) a merge that brings in workflow
-  changes, which TechTeam's GitHub connection may not push: use **Update branch** on the PR. While a merge is open, the
-  write tools are refused. The agent log shows *Merged the default branch*, each file read and resolved, and *Finished
-  the merge* with the outcome line, never file contents.
+- **Merging the default branch** <a id="merging-the-default-branch"></a> (Developer, in its local worktree):
+  `merge_default_branch` commits the work so far, fetches and runs `git merge` of the default branch, so the PR merges
+  cleanly. Without conflicts the merge commit is made at once. Otherwise lockfiles take the default branch's version
+  (with the sandbox on, the Developer re-adds its packages with `add_dependency`) and the remaining files keep git's
+  markers; the Developer fixes them with its normal file tools and calls `finish_merge` (commit, refused while markers
+  remain; or abort). Refused, with a message the Developer passes on: protected paths, binary files, manifests without
+  the sandbox and more than 20 conflicting files. GitHub refuses a push that brings in workflow changes without the
+  `workflow` scope: the run stops with that reason; use **Update branch** on the PR. The merge commit goes out with
+  the round's push. The agent log shows *Merged the default branch* and *Finished the merge* with the outcome line,
+  never file contents.
 - **Skills** (see [Agent skills](#agent-skills)): an agent with skills switched on sees them listed in its prompt and
   gets two read-only tools in every stage, `search_skill` and `read_skill`; always-loaded skills ride in the prompt.
 - **References** (see [Card references](#card-references)): on a card with references every agent gets
