@@ -13,6 +13,8 @@ import {
   pollCi,
   pollPreview,
   prepareBranch,
+  prepareWorkingCopy,
+  pushRound,
   readyToMerge,
   recordApproval,
   recordReview,
@@ -194,8 +196,20 @@ export const agentTaskRun = inngest.createFunction(
 
     for (let round = 0; ; round++) {
       await step.run(`branch-${round}`, () => prepareBranch(runId));
+      // The Developer works in a local git worktree of the branch (lib/git-workspace.ts), fetched before each round.
+      const copy = await step.run(`worktree-${round}`, () => prepareWorkingCopy(runId));
+      if (!copy.ok) {
+        await step.run(`no-worktree-${round}`, () => stopRun(runId, copy.error, null, "failed", null, "development"));
+        return { stopped: "development" };
+      }
       const work = await runStage(step, runId, "development", round);
       if (!work) return { stopped: "development" };
+      // The round's changes become one commit on the agent branch (none when nothing changed).
+      const pushed = await step.run(`push-${round}`, () => pushRound(runId, work.summary));
+      if (!pushed.ok) {
+        await step.run(`push-failed-${round}`, () => stopRun(runId, pushed.error, null, "failed", null, "development"));
+        return { stopped: "push" };
+      }
 
       const pr = await step.run(`pull-request-${round}`, () => openPullRequest(runId, work));
       if (!pr.ok) {

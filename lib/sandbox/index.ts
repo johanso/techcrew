@@ -49,11 +49,20 @@ export async function detectRepoVerifyCommands(token: string, repo: string, bran
 /** The volume a run's sandbox calls share, so dependencies install once per run. */
 export const runSandboxKey = (runId: number) => `run-${runId}`;
 
-/** Runs `command` on `ref` (a branch or commit) in the run's sandbox, installing dependencies first when needed. */
-export function runRepoCommand(input: { token: string; repo: string; ref: string; runId: number; install: string | null; allowScripts: boolean; command: string }) {
+/** Where a sandbox call's repository comes from: a gzip tarball with one top-level folder (GitHub's, or a worktree's). */
+export type RepoSource = () => Promise<ReadableStream<Uint8Array> | null>;
+
+/** The repository at `ref` (a branch or commit), as GitHub's tarball. */
+export const githubSource = (token: string, repo: string, ref: string): RepoSource => () => getRepoTarball(token, repo, ref);
+
+/**
+ * Runs `command` on `source` (the pushed commit, or the Developer's working copy: lib/git-workspace.ts worktreeArchive)
+ * in the run's sandbox, installing dependencies first when needed.
+ */
+export function runRepoCommand(input: { source: RepoSource; runId: number; install: string | null; allowScripts: boolean; command: string }) {
   return runInSandbox({
     key: runSandboxKey(input.runId),
-    source: () => getRepoTarball(input.token, input.repo, input.ref),
+    source: input.source,
     install: input.install,
     allowScripts: input.allowScripts,
     command: input.command,
@@ -61,13 +70,13 @@ export function runRepoCommand(input: { token: string; repo: string; ref: string
 }
 
 /**
- * add_dependency: runs `command` (addDependencyCommand) on `ref` in a volume of its own (removed afterwards, so the
+ * add_dependency: runs `command` (addDependencyCommand) on `source` in a volume of its own (removed afterwards, so the
  * run's checkout and node_modules stay as they were) and returns `files` as npm left them.
  */
-export function addRepoDependency(input: { token: string; repo: string; ref: string; runId: number; command: string; files: string[] }) {
+export function addRepoDependency(input: { source: RepoSource; runId: number; command: string; files: string[] }) {
   return addPackageInSandbox({
     key: `deps-run-${input.runId}`,
-    source: () => getRepoTarball(input.token, input.repo, input.ref),
+    source: input.source,
     command: input.command,
     files: input.files,
     maxFileBytes: DEPENDENCY_FILE_MAX_BYTES,

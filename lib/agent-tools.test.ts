@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { dependenciesAllowed, toolStep, toolsFor } from "@/lib/agent-tools";
+import { dependenciesAllowed, toolStep, toolsFor, type ToolContext } from "@/lib/agent-tools";
+
+// A working copy as toolsFor sees it: only whether there is one matters.
+const git = { target: {}, cardKey: "ACM-1" } as unknown as NonNullable<ToolContext["git"]>;
 
 describe("toolStep (agent log)", () => {
   it("keeps the target and drops the content of reads", () => {
@@ -34,9 +37,9 @@ describe("toolStep (agent log)", () => {
 describe("toolsFor", () => {
   type Stage = Parameters<typeof toolsFor>[0]["stage"];
   const READ = ["list_files", "read_file", "search_code"];
-  const WRITE = ["write_file", "replace_in_file", "delete_file", "merge_default_branch", "read_conflict", "resolve_conflict", "finish_merge"];
+  const WRITE = ["write_file", "replace_in_file", "delete_file", "merge_default_branch", "finish_merge"];
   const JUDGE = ["get_diff", "get_checks"];
-  const names = (stage: Stage, branch: string | null = "agent/acm-1-x") => toolsFor({ stage, branch }).map((tool) => tool.name);
+  const names = (stage: Stage, branch: string | null = "agent/acm-1-x") => toolsFor({ stage, branch, git }).map((tool) => tool.name);
 
   // The tools each default role had before permissions were removed (the stage now decides, not the agent).
   it("gives each stage what its role had by default", () => {
@@ -54,6 +57,16 @@ describe("toolsFor", () => {
   it("has no writes or diff before the branch exists", () => {
     expect(names("development", null)).toEqual(READ);
     expect(names("review", null)).toEqual(READ);
+  });
+
+  it("writes only in a working copy: without one the Developer only reads", () => {
+    expect(toolsFor({ stage: "development", branch: "agent/acm-1-x", git: null }).map((t) => t.name)).toEqual(READ);
+  });
+
+  it("describes the Developer's reads as its working copy, the others' as GitHub", () => {
+    const search = (stage: Stage) => toolsFor({ stage, branch: "b", git }).find((t) => t.name === "search_code")!;
+    expect(search("development").description).toMatch(/working copy/);
+    expect(search("review").description).toMatch(/GitHub code search/);
   });
 });
 
@@ -96,7 +109,7 @@ describe("browse_preview", () => {
 describe("sandbox tools", () => {
   const sandbox = { runId: 1, allowScripts: false, commands: { install: "npm ci", test: "npm test", build: null, preview: null } };
   const names = (stage: Parameters<typeof toolsFor>[0]["stage"], sb: typeof sandbox | null = sandbox) =>
-    toolsFor({ stage, branch: "agent/acm-1-x", sandbox: sb }).map((tool) => tool.name);
+    toolsFor({ stage, branch: "agent/acm-1-x", sandbox: sb, git }).map((tool) => tool.name);
 
   it("go to the developer and the tester, only for the commands the workspace has", () => {
     for (const stage of ["development", "testing"] as const) {
@@ -113,7 +126,8 @@ describe("sandbox tools", () => {
   it("add_dependency goes only to the developer on its branch, while the sandbox is on", () => {
     expect(names("development")).toContain("add_dependency");
     expect(names("development", null)).not.toContain("add_dependency");
-    expect(toolsFor({ stage: "development", branch: null, sandbox }).map((t) => t.name)).not.toContain("add_dependency");
+    expect(toolsFor({ stage: "development", branch: null, sandbox, git }).map((t) => t.name)).not.toContain("add_dependency");
+    expect(toolsFor({ stage: "development", branch: "b", sandbox, git: null }).map((t) => t.name)).not.toContain("add_dependency");
     for (const stage of ["analysis", "review", "security", "approval", "testing"] as const) expect(names(stage), stage).not.toContain("add_dependency");
   });
 
@@ -125,10 +139,10 @@ describe("sandbox tools", () => {
   });
 
   it("add_dependency has a strict schema and logs the package and the first line only", () => {
-    const tool = toolsFor({ stage: "development", branch: "b", sandbox }).find((t) => t.name === "add_dependency")!;
+    const tool = toolsFor({ stage: "development", branch: "b", sandbox, git }).find((t) => t.name === "add_dependency")!;
     expect(tool.parameters).toMatchObject({ required: ["name", "version", "dev"], additionalProperties: false });
-    const step = toolStep("add_dependency", JSON.stringify({ name: "@fontsource/inter", version: null, dev: false }), 'Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): committed …\nImport it …');
-    expect(step).toEqual({ tool: "add_dependency", target: null, ok: true, summary: 'Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): committed …' });
+    const step = toolStep("add_dependency", JSON.stringify({ name: "@fontsource/inter", version: null, dev: false }), 'Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): wrote …\nImport it …');
+    expect(step).toEqual({ tool: "add_dependency", target: null, ok: true, summary: 'Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): wrote …' });
     expect(toolStep("add_dependency", "{}", "Failed while installing dependencies: npm install … (exit 1, 3.0 s)\n\nOutput (the end):\nnpm error 404")).toMatchObject({ ok: false });
   });
 
@@ -186,8 +200,8 @@ describe("reference tools", () => {
 });
 
 describe("merge tools", () => {
-  const MERGE = ["merge_default_branch", "read_conflict", "resolve_conflict", "finish_merge"];
-  const names = (stage: Parameters<typeof toolsFor>[0]["stage"], branch: string | null = "agent/acm-1-x") => toolsFor({ stage, branch }).map((tool) => tool.name);
+  const MERGE = ["merge_default_branch", "finish_merge"];
+  const names = (stage: Parameters<typeof toolsFor>[0]["stage"], branch: string | null = "agent/acm-1-x") => toolsFor({ stage, branch, git }).map((tool) => tool.name);
 
   it("go to the developer once the branch exists", () => {
     expect(names("development")).toEqual(expect.arrayContaining(MERGE));
@@ -195,27 +209,15 @@ describe("merge tools", () => {
     for (const stage of ["analysis", "review", "security", "approval", "testing"] as const) expect(names(stage), stage).not.toContain("merge_default_branch");
   });
 
-  it("have strict schemas", () => {
-    const tools = toolsFor({ stage: "development", branch: "b" }).filter((t) => MERGE.includes(t.name));
-    expect(tools).toHaveLength(4);
+  it("have strict schemas, and no tool for conflicts: they are files in the working copy", () => {
+    const tools = toolsFor({ stage: "development", branch: "b", git }).filter((t) => MERGE.includes(t.name));
+    expect(tools).toHaveLength(2);
     for (const tool of tools) expect(tool.strict).toBe(true);
-    expect(tools.find((t) => t.name === "resolve_conflict")!.parameters).toMatchObject({ required: ["path", "content"], additionalProperties: false });
     expect(JSON.stringify(tools.find((t) => t.name === "finish_merge")!.parameters)).toContain('"enum":["commit","abort"]');
+    expect(names("development")).not.toContain("read_conflict");
   });
 
-  it("log the file, never its content", () => {
-    expect(toolStep("read_conflict", JSON.stringify({ path: "src/app.ts", start_line: null, end_line: null }), "src/app.ts: 1 conflicting section …\n1: secret")).toEqual({
-      tool: "read_conflict",
-      target: "src/app.ts",
-      ok: true,
-      summary: null,
-    });
-    expect(toolStep("resolve_conflict", JSON.stringify({ path: "src/app.ts", content: "secret code" }), "Resolved src/app.ts: 1 conflict left.")).toEqual({
-      tool: "resolve_conflict",
-      target: "src/app.ts",
-      ok: true,
-      summary: "Resolved src/app.ts: 1 conflict left.",
-    });
-    expect(toolStep("finish_merge", JSON.stringify({ outcome: "commit" }), "Error: 1 conflict still unresolved: src/a.ts.")).toMatchObject({ ok: false, target: null });
+  it("log the outcome line", () => {
+    expect(toolStep("finish_merge", JSON.stringify({ outcome: "commit" }), "Error: src/a.ts still has conflict markers (or is binary).")).toMatchObject({ ok: false, target: null });
   });
 });

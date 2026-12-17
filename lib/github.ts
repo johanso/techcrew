@@ -688,7 +688,7 @@ export async function saveGithubConnection(
 /** Public view of the connection (no token) for rendering. */
 export async function getGithubAccount(userId: number) {
   const [row] = await db
-    .select({ login: githubConnections.login, avatarUrl: githubConnections.avatarUrl })
+    .select({ login: githubConnections.login, githubUserId: githubConnections.githubUserId, avatarUrl: githubConnections.avatarUrl })
     .from(githubConnections)
     .where(eq(githubConnections.userId, userId));
   return row ?? null;

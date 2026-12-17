@@ -72,7 +72,6 @@ import {
   updateRun,
 } from "@/lib/agent-runs";
 import { getAgentSkills, promptSkills } from "@/lib/agent-skills";
-import { clearPendingMerge } from "@/lib/branch-merge";
 import { toolsFor, type ToolContext } from "@/lib/agent-tools";
 import { cliChunkPrompt, continuableBranch, outOfTurnsOutcome, turnsLeftNotice, type OutOfTurnsFacts } from "@/lib/agent-turns";
 import {
@@ -110,6 +109,8 @@ import {
 import { claudeMachineState, claudeSessionExists, cliAgentsAvailable, rememberModelUnusable, rememberPlanLimited } from "@/lib/cli";
 import { totalTokens } from "@/lib/cli/claude-config";
 import { runClaudeChunk } from "@/lib/cli/claude-run";
+import { commitAndPush, detectGit, ensureWorktree, prepareWorktree, runGitTarget, type GitTarget } from "@/lib/git-workspace";
+import { roundCommitMessage } from "@/lib/git-workspace-config";
 import {
   GithubError,
   compareBranches,
@@ -121,6 +122,7 @@ import {
   getBranchSha,
   getCheckAnnotations,
   getCommitChecks,
+  getGithubAccount,
   getGithubToken,
   getJobLog,
   getPullRequest,
@@ -129,6 +131,7 @@ import {
 import { continuationNote } from "@/lib/merge-config";
 import { agentLogHref, notify } from "@/lib/notifications";
 import { interruptedNotice } from "@/lib/run-recovery-config";
+import { noreplyEmail } from "@/lib/user-identity";
 import { isOpenAIOutOfCredit } from "@/lib/openai";
 import { isOpenRouterOutOfCredit } from "@/lib/openrouter";
 import { sandboxAvailable } from "@/lib/sandbox";
@@ -404,7 +407,7 @@ type StageAbilities = {
  * The Developer with add_dependency. Fonts: the owner names them in the card; a bundled package loads in the preview
  * (no internet there) and sends no visitor to a font host.
  */
-const DEPENDENCY_GUIDANCE = `- add_dependency adds an npm package: npm resolves it in a sandbox and package.json and the lockfile are committed to your branch together. It's the only way to add a package: never edit dependencies in package.json or the lockfile by hand. Add one only when the card needs it, and prefer what the repository already uses.
+const DEPENDENCY_GUIDANCE = `- add_dependency adds an npm package: npm resolves it in a sandbox and package.json and the lockfile are written into your working copy together. It's the only way to add a package: never edit dependencies in package.json or the lockfile by hand. Add one only when the card needs it, and prefer what the repository already uses.
 - A font the card names is added as a bundled package (e.g. @fontsource/<font>, or @fontsource-variable/<font> when the font has a variable version) and imported in the app's code, so it ships with the build. Never load fonts from a third-party host (a Google Fonts <link> or @import, next/font/google): previews have no internet and visitors shouldn't call a font host. Don't pick a font the card doesn't name.`;
 
 /**
@@ -413,10 +416,10 @@ const DEPENDENCY_GUIDANCE = `- add_dependency adds an npm package: npm resolves 
  */
 const NO_DEPENDENCY_GUIDANCE = `- You can't add npm packages in this stage. If the card names a font or needs a package, don't load it from a third-party host (no Google Fonts <link> or @import) and don't edit package.json or the lockfile: keep the existing fonts, finish the rest, and say in your summary that the owner must give you "Manage dependencies" for it.`;
 
-/** The Developer's merge tools (lib/branch-merge.ts): how a merge with conflicts goes, and what to keep. */
-const MERGE_GUIDANCE = (defaultBranch: string) => `- merge_default_branch brings ${defaultBranch}'s latest commits into your branch as a merge commit, so the pull request merges cleanly. Use it when the task says your branch conflicts with ${defaultBranch} or must catch up with it, before anything else; otherwise you don't need it. Without conflicts it commits right away. With conflicts it keeps the merge open and lists the files: read_conflict each one (your lines, the merge base and ${defaultBranch}'s lines between conflict markers), resolve_conflict it with the whole merged file, then finish_merge with outcome "commit".
-- Resolve by keeping both sides' intent: ${defaultBranch}'s changes are merged work, never drop them to keep yours; combine the two where they touch the same lines. Lockfiles take ${defaultBranch}'s version on their own. While a merge is open, writes to the branch are refused. If a conflict can't be resolved sensibly, finish_merge with outcome "abort" and say why in your summary.
-- After the merge, check that your work still fits what ${defaultBranch} changed (renamed functions, moved files) and fix it with the usual write tools.`;
+/** The Developer's merge tools (lib/git-workspace.ts): how a merge with conflicts goes, and what to keep. */
+const MERGE_GUIDANCE = (defaultBranch: string) => `- merge_default_branch merges ${defaultBranch}'s latest commits into your working copy with git, so the pull request merges cleanly. Use it when the task says your branch conflicts with ${defaultBranch} or must catch up with it, before anything else; otherwise you don't need it. Without conflicts the merge commit is made right away. With conflicts the conflicted files hold git's markers (<<<<<<<, =======, >>>>>>>): read each one, rewrite the conflicted parts with write_file or replace_in_file, then finish_merge with outcome "commit".
+- Resolve by keeping both sides' intent: ${defaultBranch}'s changes are merged work, never drop them to keep yours; combine the two where they touch the same lines. Lockfiles take ${defaultBranch}'s version on their own. If a conflict can't be resolved sensibly, finish_merge with outcome "abort" and say why in your summary.
+- After the merge, check that your work still fits what ${defaultBranch} changed (renamed functions, moved files) and fix it with the usual file tools.`;
 
 /**
  * The Tester with a browser on a card with images or links: compare the preview with them, at their size, light and
@@ -446,12 +449,12 @@ const STAGE_PROTOCOL: Record<AgentStage, (ctx: RunContext, can: StageAbilities) 
 - Only if essential information is missing and no reasonable assumption exists, decide "needs_info" with one specific question for a human.
 - If the task lists earlier questions, treat the answers as requirements and don't ask the same question again.`,
   development: (ctx, { canRun, canAddDependency, canMerge }) => `Your job in this stage: implement the card on branch ${ctx.run.branch}, created from ${ctx.workspace.githubDefaultBranch}.
-- write_file, replace_in_file and delete_file each commit to that branch. You can't touch any other branch.
+- You work in a local working copy of that branch: list_files, read_file and search_code read it, write_file, replace_in_file and delete_file change its files. Nothing is committed while you work: when you submit, all your changes become one commit pushed to ${ctx.run.branch}. You can't touch any other branch.
 - Read the code before changing it and follow the repository's conventions. Keep the change focused on the acceptance criteria.
 - Edit with replace_in_file (several in one turn when they're independent) rather than rewriting whole files; read only the line ranges you need of a big file.
 ${canMerge ? `${MERGE_GUIDANCE(ctx.workspace.githubDefaultBranch)}\n` : ""}${canAddDependency ? `${DEPENDENCY_GUIDANCE}\n` : `${NO_DEPENDENCY_GUIDANCE}\n`}${
   canRun
-    ? "- run_tests, run_build and run_command run your branch's latest commit in a sandbox (dependencies are installed first; no network). Run them after a batch of edits, not after each one, and fix what you broke. If something still fails and isn't yours to fix, say so in your summary."
+    ? "- run_tests, run_build and run_command run your working copy as it is now in a sandbox (dependencies are installed first; no network). Run them after a batch of edits, not after each one, and fix what you broke. If something still fails and isn't yours to fix, say so in your summary."
     : "- You can't run code or tests here, so read your changes back to check them."
 } The repository's CI runs on the pull request after you finish; if it fails, you get its output in a rework round before anyone reviews.
 - When the work is complete, call submit_work. A pull request is opened from your summary. If you can't finish it (turns run out), submit what's done with complete: false and the precise remaining_work: you get another round on the same branch.`,
@@ -871,8 +874,6 @@ export async function beginStage(runId: number, stage: AgentStage): Promise<Begi
 
   // Only while the run is still active: a parallel stage may have stopped it since the check above.
   if (!(await markStageRunning(runId, phase))) return { ok: false };
-  // A merge the developer left open in an earlier stage (it would block every write): each stage starts clean.
-  if (stage === "development") await clearPendingMerge(runId);
   if (PHASE_META[phase].agents[0] === key) await placeTask(ctx.workspace.id, ctx.task.id, PHASE_META[phase].column, key);
   const activityId = await startAgentActivity({
     workspaceId: ctx.workspace.id,
@@ -1034,6 +1035,11 @@ async function stageSetup(ctx: RunContext, row: AgentRow, stage: AgentStage, run
   const references = await getAgentReferences(ctx.task.id);
   // The Brain's notes this agent may see: the workspace's and its owner's (cached about a minute; a repository that can't be read is no notes).
   const memory = await loadAgentMemory(ctx.workspace, token);
+  // The Developer's working copy: made by the stage's worktree step, made again here when it isn't on this computer.
+  const git =
+    stage === "development" && ctx.run.branch && (await detectGit())
+      ? { target: await runWorktree(ctx, token), cardKey: ctx.key }
+      : null;
   const toolContext: ToolContext = {
     runId,
     token,
@@ -1041,6 +1047,7 @@ async function stageSetup(ctx: RunContext, row: AgentRow, stage: AgentStage, run
     defaultBranch: ctx.workspace.githubDefaultBranch,
     branch: ctx.run.branch,
     stage,
+    git,
     skills,
     memory: memory.notes.length ? memory : null,
     // Read every turn too: switching the sandbox off in Settings applies from the next turn.
@@ -1625,6 +1632,12 @@ export async function settleOutOfTurns<S extends AgentStage>(runId: number, stag
   if (!isActiveRun(ctx.run.status as RunStatus)) return null;
   const facts: OutOfTurnsFacts = { stage, maxTurns, aheadBy: null, headSha: null, previousRoundSha: null, changedFiles: [], taskTitle: ctx.task.title };
   if (stage === "development" && ctx.run.branch) {
+    // The changes in the working copy are the round's work: commit and push them first, then measure the branch.
+    const pushed = await pushRound(runId, null);
+    if (!pushed.ok) {
+      await stopRun(runId, pushed.error, activityId, "failed", null, stage);
+      return null;
+    }
     const token = await requireToken(ctx.workspace.ownerId);
     const repo = ctx.workspace.githubRepoFullName;
     try {
@@ -1647,7 +1660,7 @@ export async function settleOutOfTurns<S extends AgentStage>(runId: number, stag
   const calls = await countStageToolCalls(runId, stage, ctx.run.reworkRounds);
   const summary =
     stage === "development"
-      ? `Ran out of turns (${maxTurns}) without submitting: the ${facts.aheadBy} commit(s) on the branch go on, unfinished, and the Lead decides.`
+      ? `Ran out of turns (${maxTurns}) without submitting: its changes were committed and the ${facts.aheadBy} commit(s) on the branch go on, unfinished, and the Lead decides.`
       : `Ran out of turns (${maxTurns}) without a report: the Lead gets it as a missing check.`;
   await updateAgentActivity(activityId, { title: `Ran out of turns on ${ctx.key}`, detail: `${summary} (${maxTurns} turns, ${calls} tool calls)` });
   await saveStageEnd(runId, await stageEndPosition(ctx, stage), { ok: true, summary, costMicros: await activityCost(activityId) });
@@ -1777,6 +1790,54 @@ async function unfinishedBranch(ctx: RunContext, token: string) {
   return diff?.aheadBy ? branch : null;
 }
 
+/** The commit identity of the Developer's commits: the workspace owner's GitHub account, like the API's commits were. */
+async function commitAuthor(ownerId: number) {
+  const account = await getGithubAccount(ownerId);
+  return account ? { name: account.login, email: noreplyEmail({ githubUserId: account.githubUserId, login: account.login }) } : null;
+}
+
+async function gitTargetOf(ctx: RunContext, token: string): Promise<GitTarget> {
+  return runGitTarget({ runId: ctx.run.id, workspaceId: ctx.workspace.id, repo: ctx.workspace.githubRepoFullName, token, author: await commitAuthor(ctx.workspace.ownerId) });
+}
+
+/** The run's worktree on this computer (made again when missing), as a git target for the tools. */
+async function runWorktree(ctx: RunContext, token: string) {
+  const target = await gitTargetOf(ctx, token);
+  await ensureWorktree(target, { branch: ctx.run.branch!, defaultBranch: ctx.workspace.githubDefaultBranch });
+  return target;
+}
+
+/**
+ * Before each development stage: the workspace's clone fetched and the run's worktree on its branch (lib/git-workspace.ts).
+ * Git is required: without it the run stops with the reason.
+ */
+export async function prepareWorkingCopy(runId: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  const ctx = await requireContext(runId);
+  if (!ctx.run.branch) return { ok: false, error: "The run has no working branch." };
+  if (!(await detectGit())) {
+    return { ok: false, error: "git isn't installed on this computer, and the Developer works in a local git working copy. Install git (npm run doctor checks it), then run the card again." };
+  }
+  const token = await requireToken(ctx.workspace.ownerId);
+  await prepareWorktree(await gitTargetOf(ctx, token), { branch: ctx.run.branch, defaultBranch: ctx.workspace.githubDefaultBranch });
+  return { ok: true };
+}
+
+/**
+ * The end of a Developer round (after submit_work, or when it ran out of turns): every change in the working copy as one
+ * commit (card key and title, the summary), pushed to the run's agent branch only. Nothing changed: no commit.
+ * Idempotent, so a retried step pushes nothing twice.
+ */
+export async function pushRound(runId: number, summary: string | null): Promise<{ ok: true; commit: string | null; note: string | null } | { ok: false; error: string }> {
+  const ctx = await requireContext(runId);
+  if (!(await detectGit())) return { ok: true, commit: null, note: null };
+  const token = await requireToken(ctx.workspace.ownerId);
+  return commitAndPush(await gitTargetOf(ctx, token), {
+    branch: ctx.run.branch,
+    defaultBranch: ctx.workspace.githubDefaultBranch,
+    message: roundCommitMessage({ key: ctx.key, title: ctx.task.title, summary }),
+  });
+}
+
 /**
  * The one place a rework round begins: `round` is the round that ends and `cause` what sent it back (CI, the Lead or
  * the tests), which becomes a Brain signal. The round number is set, not added to, so a retried step changes nothing.
@@ -1810,7 +1871,7 @@ export async function openPullRequest(runId: number, work: WorkResult): Promise<
   const branch = ctx.run.branch!;
   try {
     const diff = await compareBranches(token, repo, base, branch);
-    if (diff.aheadBy === 0) return { ok: false, error: "The developer finished without committing any change." };
+    if (diff.aheadBy === 0) return { ok: false, error: "The developer finished without changing any file." };
 
     const [existing] = await db.select().from(pullRequests).where(and(eq(pullRequests.runId, runId), eq(pullRequests.state, "open")));
     if (existing) {

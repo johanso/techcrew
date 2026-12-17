@@ -164,14 +164,14 @@ describe("dependencyChange", () => {
 describe("dependencyReport", () => {
   const change = { ok: true as const, version: "5.3.0", range: "^5.3.0", files: [{ path: "package.json", content: "" }, { path: "package-lock.json", content: "" }] };
 
-  it("confirms the package, the files and the commit on the first line", () => {
-    const report = dependencyReport({ request: { name: "@fontsource/inter", version: null, dev: false }, change, branch: "agent/acm-1-font", commit: "abcdef1234567" });
-    expect(report.split("\n")[0]).toBe('Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): committed package.json and package-lock.json to agent/acm-1-font (abcdef1).');
+  it("confirms the package and the files on the first line", () => {
+    const report = dependencyReport({ request: { name: "@fontsource/inter", version: null, dev: false }, change, changed: true });
+    expect(report.split("\n")[0]).toBe('Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): wrote package.json and package-lock.json in your working copy (committed with the rest of your round).');
   });
 
   it("says when nothing changed", () => {
-    expect(dependencyReport({ request: { name: "@fontsource/inter", version: null, dev: false }, change, branch: "b", commit: null })).toBe(
-      '@fontsource/inter@5.3.0 is already in dependencies ("^5.3.0"); nothing changed, so nothing was committed.'
+    expect(dependencyReport({ request: { name: "@fontsource/inter", version: null, dev: false }, change, changed: false })).toBe(
+      '@fontsource/inter@5.3.0 is already in dependencies ("^5.3.0"); nothing changed.'
     );
   });
 });

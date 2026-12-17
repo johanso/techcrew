@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { toolsFor } from "@/lib/agent-tools";
+import { toolsFor, type ToolContext } from "@/lib/agent-tools";
 import { mcpToolsFrom } from "@/lib/mcp-protocol";
 
 // What a CLI agent sees over MCP is exactly toolsFor's set for its stage (plus its finish tool).
-const names = (stage: Parameters<typeof toolsFor>[0]["stage"]) => mcpToolsFrom(toolsFor({ stage, branch: "agent/acm-1-x" }), 100_000).map((tool) => tool.name);
+// The Developer's working copy: on the plan route the same tools act on it through callTool.
+const git = { target: {}, cardKey: "ACM-1" } as unknown as NonNullable<ToolContext["git"]>;
+const names = (stage: Parameters<typeof toolsFor>[0]["stage"]) => mcpToolsFrom(toolsFor({ stage, branch: "agent/acm-1-x", git }), 100_000).map((tool) => tool.name);
 
 describe("MCP tool listing", () => {
   it("gives the Developer the write and merge tools", () => {

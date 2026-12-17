@@ -7,13 +7,13 @@ import { callTool, type ToolContext, type ToolStep } from "@/lib/agent-tools";
 
 /**
  * Simulated agents (AGENTS_SIMULATED=true): a scripted stand-in for the model, for trying the pipeline locally
- * without an API key or spend. Each stage takes two turns: one real tool call (so GitHub reads, the developer's
- * commit, the diff and CI checks really happen), then the stage's finish tool with a fixed, passing result: the
+ * without an API key or spend. Each stage takes two turns: one real tool call (so GitHub reads, the developer's file in
+ * its git worktree, committed and pushed at the end of its round, the diff and CI checks really happen), then the stage's finish tool with a fixed, passing result: the
  * Reviewer and Security approve with no findings and the Lead approves at low risk (the risk floor still applies).
  * With Brain notes for the workspace it also searches the first note and reads it (search_memory, read_memory).
  * An agent with skills switched on also searches its first skill and reads the top match in that first turn, so the
  * skill tools run for free too, and on a card with references it lists them and reads the first one (an image is read
- * from storage like for a model, then dropped: nothing looks at it). With the sandbox on, the Developer (after its commit) and the Tester also run the tests
+ * from storage like for a model, then dropped: nothing looks at it). With the sandbox on, the Developer (on its working copy, after writing) and the Tester also run the tests
  * and the build for real, and with previews on the Tester opens the preview's home page in the browser (tablet, dark).
  */
 
@@ -41,7 +41,6 @@ function firstTurnCall(finish: string, ctx: ToolContext, tools: FunctionTool[]):
             args: {
               path: simulatedPath(ctx),
               content: `# Simulated agent run\n\nWritten by the TechTeam Developer in simulated mode on \`${ctx.branch}\`.\nNo model was called; this file only proves the pipeline end to end.\n\nUpdated: ${new Date().toISOString()}\n`,
-              commit_message: "Add simulated agent run note",
             },
           }
         : null;

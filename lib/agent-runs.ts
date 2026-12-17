@@ -26,6 +26,7 @@ import { ciForRound, type CiResult } from "@/lib/ci-gate";
 import { parseRunWaiting, type RunWaiting } from "@/lib/cli-agents-config";
 import { removeRunWorkdir } from "@/lib/cli";
 import { isUniqueViolation } from "@/lib/db-errors";
+import { removeRunWorktree } from "@/lib/git-workspace";
 import { removeRunSandbox } from "@/lib/sandbox";
 import { parseRunPreview, previewUrl } from "@/lib/sandbox/config";
 import { stopRunPreview } from "@/lib/sandbox/preview";
@@ -116,6 +117,8 @@ function releaseRunResources(runId: number, status: RunStatus) {
   // working folder of its CLI sessions on this computer.
   void removeRunSandbox(runId);
   void removeRunWorkdir(runId);
+  // The Developer's git worktree: its round was pushed, the next run makes its own.
+  void removeRunWorktree(runId);
   // The preview outlives the run while its pull request waits (awaiting_merge) or stays open after a failure, until
   // it's merged or closed or two hours pass; a stopped or merged run leaves nothing to look at.
   if (status === "cancelled" || status === "completed") {
