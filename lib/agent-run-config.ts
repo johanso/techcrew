@@ -352,7 +352,8 @@ export type BoardCardRun = {
   stage: RunStage | null;
   error: string | null;
   failure: RunFailure | null;
-  pullRequest: { number: number; url: string } | null;
+  /** `gate`: what the merge gate last saw ("Checks passed on current main", "Not verified: …"); null before one ran. */
+  pullRequest: { number: number; url: string; gate: string | null } | null;
   /** CI on the current round's push ("waiting" while the gate holds the card in development); null before the PR. */
   ci: CiState | null;
   /** The public URL of the run's preview while it's running (Settings → Sandbox → Previews), else null. */

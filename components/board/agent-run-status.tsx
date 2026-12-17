@@ -77,6 +77,7 @@ export function AgentRunStatus({ run, className }: { run: BoardCardRun; classNam
         <span className="truncate">{meta.label}</span>
       </span>
       {showReason && <p className="line-clamp-2 text-muted-foreground">{run.error}</p>}
+      {run.status === "awaiting_merge" && run.pullRequest?.gate && <p className="line-clamp-2 text-muted-foreground">{run.pullRequest.gate}</p>}
     </div>
   );
 }

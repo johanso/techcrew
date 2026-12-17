@@ -231,3 +231,63 @@ describe("detecting git", () => {
     expect(existsSync(join(dataDir, "repos", "gitconfig"))).toBe(true);
   }, 30_000);
 });
+
+describe("the merge gate's checkout", () => {
+  const gate = () => ({ ...mod.gateGitTarget({ workspaceId: 1, repo: "o/r", token: "gho_notUsedByALocalRemote", author: { name: "octo", email: "1+octo@users.noreply.github.com" } }), remote: origin });
+  const archiveText = async (t: GitTarget) => {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of (await mod.worktreeArchive(t)) as unknown as AsyncIterable<Uint8Array>) chunks.push(chunk);
+    return gunzipSync(Buffer.concat(chunks)).toString("latin1");
+  };
+  const pushBranch = (branch: string, files: Record<string, string>) => {
+    git(seed, ["pull", "--quiet", "origin", "main"]);
+    git(seed, ["checkout", "--quiet", "-B", branch, "origin/main"]);
+    for (const [file, text] of Object.entries(files)) write(seed, file, text);
+    git(seed, ["add", "-A"]);
+    git(seed, ["commit", "--quiet", "-m", branch]);
+    git(seed, ["push", "--quiet", "--force", "origin", branch]);
+    const head = git(seed, ["rev-parse", "HEAD"]).trim();
+    git(seed, ["checkout", "--quiet", "main"]);
+    return head;
+  };
+
+  it("merges the current base into the reviewed commit without touching the remote, and archives the result", async () => {
+    const head = pushBranch("agent/gate-clean", { "src/feature.ts": "feature\n" });
+    commitOnMain({ "src/moved.ts": "moved on main\n" }, "main moved");
+    const t = gate();
+    const before = originHead("refs/heads/agent/gate-clean");
+    const result = await mod.mergeBaseIntoHead(t, { head, defaultBranch: "main" });
+    expect(result).toMatchObject({ kind: "clean", baseSha: originHead("refs/heads/main") });
+    const tar = await archiveText(t);
+    expect(tar).toContain("repo/src/feature.ts");
+    expect(tar).toContain("repo/src/moved.ts");
+    expect(git(t.worktree, ["log", "-1", "--format=%P"]).trim().split(" ")).toHaveLength(2);
+    expect(originHead("refs/heads/agent/gate-clean")).toBe(before);
+    await mod.removeGateWorktree(t);
+    expect(existsSync(t.worktree)).toBe(false);
+  }, 60_000);
+
+  it("reports a conflict with the base and leaves nothing half-merged", async () => {
+    commitOnMain({ "src/gate-conflict.ts": "one\n" }, "main adds the file");
+    const head = pushBranch("agent/gate-conflict", { "src/gate-conflict.ts": "branch\n" });
+    commitOnMain({ "src/gate-conflict.ts": "main\n" }, "main edits the same line");
+    const t = gate();
+    const result = await mod.mergeBaseIntoHead(t, { head, defaultBranch: "main" });
+    expect(result).toMatchObject({ kind: "conflict", files: ["src/gate-conflict.ts"] });
+    expect(git(t.worktree, ["status", "--porcelain"]).trim()).toBe("");
+    await mod.removeGateWorktree(t);
+  }, 60_000);
+
+  it("is up to date when the reviewed commit already contains the base", async () => {
+    const head = pushBranch("agent/gate-current", { "src/x.ts": "x\n" });
+    const t = gate();
+    const result = await mod.mergeBaseIntoHead(t, { head, defaultBranch: "main" });
+    expect(result).toMatchObject({ kind: "clean", mergedSha: head });
+    await mod.removeGateWorktree(t);
+  }, 60_000);
+
+  it("says so when the reviewed commit isn't there", async () => {
+    const result = await mod.mergeBaseIntoHead(gate(), { head: "0".repeat(40), defaultBranch: "main" });
+    expect(result).toMatchObject({ kind: "missing" });
+  }, 60_000);
+});

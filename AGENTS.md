@@ -355,7 +355,11 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           sweepWorktrees. Idempotent (each turn is a retryable step). Tested on real repositories.
   pull-request-continuation.ts Pure: pickContinuedPullRequest (own PR, else the one a follow-up card is for),
                           continuationNote (the brief of a run that continues a PR). Tested.
-  pull-requests.ts        Agent PRs: mergeAgentPullRequest (mergeable + CI green, else Tester follow-up card),
+  merge-gate.ts           Pure, client-safe: the merge gate's rules (headMoved, notVerifiedReason, unverifiedAction, outcomeLine,
+                          the messages, buildGate / gateOf / gateLine: the record on `pull_requests.gate`). Tested.
+  pull-requests.ts        Agent PRs: mergeAgentPullRequest (the merge gate: one merge per workspace under an advisory lock,
+                          head = the reviewed commit, verify commands on the reviewed commit + the current base in the
+                          sandbox, merge pinned to that commit; a conflict or failing check = Tester follow-up card),
                           mergeManually (user merge: card or PR page), refreshOpenPullRequests, createCardRun (Run and
                           auto pickup: getRerunPullRequest + adoptPullRequest, also for a follow-up card),
                           listPullRequests.
@@ -947,9 +951,19 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     test; new diff patterns in `lib/diff-scan.ts` with a test.
   - Merge mode and pickup mode come from `workspaces.agent_merge_mode` (`MERGE_MODES`: manual, auto_low_risk, auto)
     / `agent_auto_pickup` (Settings → `#agents`); `mergeDecision(mode, risk, { hasVerifyCommands })` decides (automatic modes need `workspaces.verify_commands`, Settings → `#checks`; `saveAutomationAction` refuses them without) (the old
-    `agent_auto_merge` column was dropped in migration 0007). `mergeAgentPullRequest` is the only merge path (auto and manual): mergeable
-    + CI green, otherwise the Tester files one follow-up card per PR (`createAgentTask`, on the board only: no GitHub
-    issue).
+    `agent_auto_merge` column was dropped in migration 0007). `mergeAgentPullRequest` is the only merge path (auto and manual) and it is **the merge gate**:
+    one merge at a time per workspace (`withMergeLock`: `pg_try_advisory_xact_lock` held by a transaction, released on
+    every path; busy = `pending`, so auto merge retries). Inside it: GitHub says mergeable and CI is green; the PR's head
+    must still be `pull_requests.reviewed_head_sha` (set by `recordReview` on approval; moved = no merge, no follow-up
+    card, "run the card again", `gate.outcome = head_moved`); with verify commands and the sandbox ready,
+    `mergeBaseIntoHead` (`lib/git-workspace.ts`: a detached temporary worktree of the reviewed commit with
+    `origin/<base>` merged in, nothing pushed) is archived and every verify command runs on it in the sandbox (volume
+    `gate-<workspaceId>`, only the outcome line kept); a conflict or a failing command files the Tester's follow-up
+    card like a failing CI; the worktree and volume are removed in `finally`. Then the GitHub merge is pinned with
+    `sha` (a 409 = head moved). Without checks or sandbox a manual merge goes ahead and says "Not verified: …", an
+    automatic one waits for the owner (`unverified` → `mergeNeedsOwner`). The attempt is saved in `pull_requests.gate`
+    (`lib/merge-gate.ts`) and shown on the Pull Requests row and the board card. Otherwise the Tester files one follow-up
+    card per PR (`createAgentTask`, on the board only: no GitHub issue).
   - **Agent log**: every turn's tool calls go to `agent_run_steps` (`saveRunSteps`) and every stage's end too
     (`saveStageEnd`: result, or the stop reason via `stopRun`). Positions are fixed (stage, round, turn, seq), so retries
     rewrite instead of duplicating. Never log tool *content* (file reads, diffs): only targets and short confirmations

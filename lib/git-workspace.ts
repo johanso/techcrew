@@ -466,6 +466,74 @@ export async function commitAndPush(
   return { ok: true, commit: committed.commit, note };
 }
 
+// ── The merge gate's checkout ─────────────────────────────────────────────────
+
+/** The merge gate's target: one temporary worktree per workspace (the gate runs one merge at a time), no run. */
+export function gateGitTarget(input: { workspaceId: number; repo: string; token: string | null; author: GitAuthor | null }): GitTarget {
+  const dir = dataDir();
+  return {
+    bare: repoDir(dir, input.workspaceId),
+    worktree: path.join(worktreesRoot(dir), `gate-${input.workspaceId}`),
+    remote: remoteUrl(input.repo),
+    token: input.token,
+    author: input.author,
+    globalConfig: globalConfigFile(dir),
+    runId: 0,
+  };
+}
+
+/**
+ * The merge gate's checkout: the reviewed commit in a detached temporary worktree with the current default branch
+ * merged in (a real merge commit, nothing pushed). A conflict is aborted and reported. The caller archives
+ * the worktree for the sandbox (worktreeArchive) and always calls removeGateWorktree afterwards.
+ */
+export function mergeBaseIntoHead(
+  target: GitTarget,
+  input: { head: string; defaultBranch: string }
+): Promise<{ kind: "clean"; baseSha: string; mergedSha: string } | { kind: "conflict"; files: string[]; baseSha: string } | { kind: "missing"; error: string }> {
+  return serialized(target.bare, async () => {
+    await ensureClone(target);
+    const theirs = `refs/remotes/origin/${input.defaultBranch}`;
+    if (!(await refExists(target, target.bare, theirs))) return { kind: "missing" as const, error: `The branch ${input.defaultBranch} wasn't found on GitHub.` };
+    if (!(await refExists(target, target.bare, input.head))) {
+      // The head may not be on a branch the clone follows (a branch deleted or renamed): ask for the commit itself.
+      await runGit(target, ["fetch", "--no-tags", "origin", input.head], { cwd: target.bare, timeoutMs: FETCH_TIMEOUT_MS });
+      if (!(await refExists(target, target.bare, input.head))) return { kind: "missing" as const, error: "The reviewed commit isn't on GitHub any more." };
+    }
+    const baseSha = (await git(target, ["rev-parse", theirs], { cwd: target.bare })).trim();
+    await removeFolder(target.worktree);
+    await runGit(target, ["worktree", "prune"], { cwd: target.bare });
+    await mkdir(path.dirname(target.worktree), { recursive: true });
+    await git(target, ["worktree", "add", "--force", "--detach", target.worktree, input.head], { cwd: target.bare, timeoutMs: FETCH_TIMEOUT_MS });
+    const upToDate = (await runGit(target, ["merge-base", "--is-ancestor", theirs, "HEAD"], { cwd: target.worktree })).code === 0;
+    if (!upToDate) {
+      const merged = await runGit(target, ["merge", "--no-ff", "--no-verify", "--no-edit", "-m", mergeMessage(input.defaultBranch, "the reviewed commit"), theirs], {
+        cwd: target.worktree,
+        timeoutMs: FETCH_TIMEOUT_MS,
+      });
+      if (merged.code !== 0) {
+        if (!(await mergeInProgress(target))) throw new GitCommandError(`git merge failed: ${merged.stderr || merged.stdout}`.slice(0, 600));
+        const files = await unmergedPaths(target);
+        await runGit(target, ["merge", "--abort"], { cwd: target.worktree });
+        return { kind: "conflict" as const, files, baseSha };
+      }
+    }
+    return { kind: "clean" as const, baseSha, mergedSha: (await git(target, ["rev-parse", "HEAD"], { cwd: target.worktree })).trim() };
+  });
+}
+
+/** Removes the gate's temporary worktree and its registration. Never throws. */
+export async function removeGateWorktree(target: GitTarget) {
+  try {
+    if (!(await exists(target.worktree))) return;
+    await runGit(target, ["worktree", "remove", "--force", "--force", target.worktree], { cwd: target.bare });
+    await removeFolder(target.worktree);
+    await runGit(target, ["worktree", "prune"], { cwd: target.bare });
+  } catch (error) {
+    console.warn("[git] couldn't remove the merge gate's worktree", error instanceof Error ? error.message : error);
+  }
+}
+
 // ── Cleanup ───────────────────────────────────────────────────────────────────
 
 /** Removes a folder, only when it is inside the data dir's worktrees folder. */

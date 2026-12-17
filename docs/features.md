@@ -283,6 +283,17 @@ request is ready for a manual merge ("PR #n ready to merge"), ▶ becomes a gree
 reloads: the card moves to Done, or, if GitHub reports a conflict or failing build, the Tester's follow-up card appears
 in Todo and the reason shows above the board.
 
+### The merge gate
+
+Every merge (automatic or from the button) goes through one gate, one pull request at a time per workspace (another
+merge in progress simply waits). The gate re-reads the pull request and refuses a branch that changed after the
+Reviewer approved it ("run the card again"; no follow-up card). When the workspace has checks (Settings → Checks) and
+the sandbox is on, it merges the **current base** into the reviewed commit in a temporary copy, runs every check there
+and only then merges on GitHub **pinned to the reviewed commit**. A conflict with the base or a failing check files the
+Tester's follow-up card, like a failing CI. Without checks or sandbox, a manual merge goes ahead and says "Not
+verified: …"; an automatic one waits for you. The result shows on the Pull Requests row ("Checks passed on current
+main") and under "ready to merge" on the card.
+
 Running a card again starts over from Analysis. If the card already has an open pull request, the new run continues on
 that branch and PR ("Run again on PR #n" in the menu) instead of opening another; the Builder is told to build on
 the existing commits, and review and tests start over. The Tester's follow-up card of a pull request that couldn't

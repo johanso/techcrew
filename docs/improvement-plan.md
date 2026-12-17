@@ -138,6 +138,10 @@ run, one run per branch).
 
 ## 3. Verify commands and the merge gate
 
+**Done** (the gate: `lib/merge-gate.ts`, `mergeAgentPullRequest`; migration 0027). Not done yet: the smoke run where the
+base moves under a reviewed PR; a head that moved sends the owner to run the card again rather than back to the Reviewer
+automatically.
+
 **Problem.** The only executed checks are CI and the sandbox, both optional, so an automatic merge can happen with
 nothing run. And a PR checked earlier can break the base when another PR merged in between: GitHub's `mergeable` says
 nothing about whether it still compiles.

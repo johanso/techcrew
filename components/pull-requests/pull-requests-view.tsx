@@ -117,6 +117,15 @@ function PullRequestRow({ pr, workspaceId }: { pr: PullRequestView; workspaceId:
           />
           {pr.risk && <RiskChip risk={pr.risk} />}
         </div>
+        {pr.gate && (
+          <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            {(() => {
+              const meta = VERDICT[pr.gate.tone === "pass" ? "pass" : pr.gate.tone === "fail" ? "fail" : "pending"];
+              return <meta.icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", meta.tone)} />;
+            })()}
+            <span className="line-clamp-2">{pr.gate.text}</span>
+          </p>
+        )}
         {pr.mergeError && pr.state === "open" && (
           <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-error" />

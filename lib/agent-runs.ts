@@ -30,6 +30,7 @@ import { parseRunWaiting, type RunWaiting } from "@/lib/cli-agents-config";
 import { removeRunWorkdir } from "@/lib/cli";
 import { isUniqueViolation } from "@/lib/db-errors";
 import { removeRunWorktree } from "@/lib/git-workspace";
+import { gateLine, gateOf } from "@/lib/merge-gate";
 import { removeRunSandbox } from "@/lib/sandbox";
 import { parseRunPreview, previewUrl } from "@/lib/sandbox/config";
 import { stopRunPreview } from "@/lib/sandbox/preview";
@@ -214,6 +215,7 @@ export async function getLatestRuns(workspaceId: number) {
       difficulty: agentRuns.difficulty,
       prNumber: pullRequests.number,
       prUrl: pullRequests.url,
+      prGate: pullRequests.gate,
     })
     .from(agentRuns)
     .leftJoin(pullRequests, eq(pullRequests.runId, agentRuns.id))
@@ -229,7 +231,7 @@ export async function getLatestRuns(workspaceId: number) {
       stage: isRunStage(row.stage) ? row.stage : null,
       error: row.error,
       failure: row.failure ?? null,
-      pullRequest: row.prNumber !== null && row.prUrl ? { number: row.prNumber, url: row.prUrl } : null,
+      pullRequest: row.prNumber !== null && row.prUrl ? { number: row.prNumber, url: row.prUrl, gate: gateLine(gateOf(row.prGate))?.text ?? null } : null,
       ci: ciForRound(row.ci, row.reworkRounds)?.state ?? null,
       preview: runningPreviewUrl(row.preview),
       waiting: parseRunWaiting(row.waiting),

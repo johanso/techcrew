@@ -6,6 +6,7 @@ import type { AnalystBrief, LeadDecision, ReviewReport, ReviewerReport, ReworkCa
 import type { SkillScan } from "@/lib/agent-skills-config";
 import type { RunWaiting } from "@/lib/cli-agents-config";
 import type { CiResult } from "@/lib/ci-gate";
+import type { MergeGate } from "@/lib/merge-gate";
 import type { Effort, ModelPricing } from "@/lib/model-catalog-config";
 import type { RunPreview, StoredSandboxCommands } from "@/lib/sandbox/config";
 import type { VerifyCommand } from "@/lib/verify-config";
@@ -613,6 +614,11 @@ export const pullRequests = pgTable(
     testStatus: text("test_status").notNull().default("pending"),
     // Why the last merge attempt failed (conflict, failing checks …); cleared on success.
     mergeError: text("merge_error"),
+    // The commit the Tester tested and the Reviewer approved (set when the review is recorded); the merge gate refuses
+    // a head that moved since, and pins the GitHub merge to it.
+    reviewedHeadSha: text("reviewed_head_sha"),
+    // The merge gate's latest attempt (lib/merge-gate.ts): verified, not verified (why), head moved, conflict, verify failed.
+    gate: jsonb("gate").$type<MergeGate>(),
     // Card the tester filed for a failed merge.
     followUpTaskId: integer("follow_up_task_id").references(() => tasks.id, { onDelete: "set null" }),
     // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.

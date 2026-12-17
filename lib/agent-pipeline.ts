@@ -1908,9 +1908,11 @@ export async function recordReview(runId: number, report: ReviewerReport): Promi
   await updateRun(runId, { reviewerReport: final });
   const pr = await runPullRequest(runId);
   if (pr) {
+    // The commit the Tester tested and this review covers: the merge gate refuses a head that moved since.
+    const reviewedHead = approved && ctx.run.branch ? await requireToken(ctx.workspace.ownerId).then((t) => getBranchSha(t, ctx.workspace.githubRepoFullName, ctx.run.branch!)).catch(() => null) : null;
     await db
       .update(pullRequests)
-      .set({ reviewStatus: approved ? "approved" : "changes_requested", risk: final.risk, updatedAt: new Date() })
+      .set({ reviewStatus: approved ? "approved" : "changes_requested", risk: final.risk, ...(approved ? { reviewedHeadSha: reviewedHead } : {}), updatedAt: new Date() })
       .where(eq(pullRequests.id, pr.id));
   }
   const notes = final.findings.filter((f) => f.severity !== "blocker");
@@ -2113,6 +2115,13 @@ export async function mergeTimedOut(runId: number) {
   const reason = "Checks were still running after 10 minutes. Merge it from Pull Requests once they pass.";
   await finishRun(runId, "awaiting_merge", reason);
   await notifyPullRequest(ctx, "is waiting for its checks", reason);
+}
+
+/** The merge gate couldn't verify the change (no checks, no sandbox): an automatic merge never goes ahead unverified. */
+export async function mergeNeedsOwner(runId: number, reason: string) {
+  const ctx = await requireContext(runId);
+  await finishRun(runId, "awaiting_merge", reason);
+  await notifyPullRequest(ctx, "is waiting for you to merge it", reason);
 }
 
 /** Auto merge went through: tell the owner, since nobody clicked anything. */

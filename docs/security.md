@@ -148,7 +148,11 @@ The pipeline acts on the repository with the workspace owner's token, so its gua
 - **Prompt injection**: issue text, code, comments, CI output and card references reach the model inside `<task>` or as
   tool output; the system prompt's operating protocol (which overrides the configurable instructions) treats them as data.
 - **Merging** is never an agent tool: it happens only through `mergeAgentPullRequest` (manual button or the workspace's
-  auto-merge setting), and only when GitHub reports the PR mergeable with every check green.
+  auto-merge setting), and only through the merge gate: GitHub reports the PR mergeable with every check green, its head is
+  still the commit that was tested and reviewed (`pull_requests.reviewed_head_sha`), the workspace's verify commands
+  pass on that commit with the current base merged in (sandbox, no network), one merge at a time per workspace, and the
+  GitHub merge call is pinned to that commit (`sha`), so a push during the checks can't ride in. The gate's temporary
+  worktree uses the same token handling as the Builder's (environment + credential helper, never argv).
 - **Spend** is bounded per stage by max turns and per month by each agent's budget, both re-checked every turn.
 - **Running code** happens only in the sandbox ([sandbox.md](sandbox.md)): throwaway containers, either under gVisor on
   a separate Docker host or (local mode, below) on your own computer's Docker, never in the app. The repository goes in

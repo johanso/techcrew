@@ -357,6 +357,16 @@ addCardLinkAction ─▶ parseCaptureUrl (net-guard.mjs: http/https, no credenti
    `deploy/browser/` (see above). `deploy/setup.sh` also creates the capture and install networks and their
    private-range firewall rules.
 
+## The merge gate's checks
+
+`mergeAgentPullRequest` (lib/pull-requests.ts) runs the workspace's verify commands before merging: a detached
+temporary worktree of the reviewed commit with the current default branch merged in (`mergeBaseIntoHead`, under
+`<data dir>/worktrees/gate-<workspaceId>`, never pushed), archived like the Builder's working copy (`worktreeArchive`)
+and run through `runRepoCommand` with its own volume `gate-<workspaceId>` (install with network, command without; same
+isolation as any other call). Only the outcome line of each command is saved (`pull_requests.gate`). The worktree and
+the volume are removed after every attempt. One gate per workspace at a time (an advisory lock), so the volume is
+never shared.
+
 ## Limits today
 
 - **Node repositories only.** Detection reads `package.json`; other stacks can type their own commands, but the image

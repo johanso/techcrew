@@ -8,6 +8,13 @@ heading. See [Releasing](docs/roadmap.md#releasing).
 
 ## [Unreleased]
 
+### Added
+- **The merge gate** (docs/improvement-plan.md part 3). Every merge, automatic or manual, now goes one at a time per
+  workspace and refuses a branch that changed after the Reviewer approved it. With checks and the sandbox, it merges the
+  current base into the reviewed commit in a temporary copy, runs every check there, and merges on GitHub pinned to that
+  commit; a conflict or failing check files the Tester's follow-up card. Without checks or sandbox, a manual merge says
+  "Not verified" and an automatic one waits for you. The result shows on the Pull Requests row and the board card.
+  Migration 0027 adds `pull_requests.reviewed_head_sha` and `pull_requests.gate`.
 ### Removed
 - **The Brain** (project memory): the Brain page and its sidebar entry, notes, signals, the librarian and its
   proposals, **Remember this** (card menu and agent log), the "Why was this rejected?" question, the memory settings,

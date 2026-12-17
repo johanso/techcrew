@@ -59,9 +59,9 @@ export const githubSource = (token: string, repo: string, ref: string): RepoSour
  * Runs `command` on `source` (the pushed commit, or the Builder's working copy: lib/git-workspace.ts worktreeArchive)
  * in the run's sandbox, installing dependencies first when needed.
  */
-export function runRepoCommand(input: { source: RepoSource; runId: number; install: string | null; allowScripts: boolean; command: string }) {
+export function runRepoCommand(input: { source: RepoSource; runId: number; /** A volume of its own (the merge gate's), instead of the run's. */ key?: string; install: string | null; allowScripts: boolean; command: string }) {
   return runInSandbox({
-    key: runSandboxKey(input.runId),
+    key: input.key ?? runSandboxKey(input.runId),
     source: input.source,
     install: input.install,
     allowScripts: input.allowScripts,
@@ -82,6 +82,12 @@ export function addRepoDependency(input: { source: RepoSource; runId: number; co
     maxFileBytes: DEPENDENCY_FILE_MAX_BYTES,
   });
 }
+
+/** The merge gate's volume: one per workspace (the gate runs one merge at a time). */
+export const gateSandboxKey = (workspaceId: number) => `gate-${workspaceId}`;
+
+/** Frees the merge gate's volume. Never throws. */
+export const removeGateSandbox = (workspaceId: number) => removeSandbox(gateSandboxKey(workspaceId));
 
 /** Frees a run's sandbox volume once the run has ended. Never throws. */
 export function removeRunSandbox(runId: number) {

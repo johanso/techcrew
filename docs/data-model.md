@@ -160,6 +160,8 @@ erDiagram
         text review_status "Reviewer's decision"
         text risk "low | medium | high"
         text test_status
+        text reviewed_head_sha "commit the Tester tested and the Reviewer approved"
+        jsonb gate "merge gate's latest attempt (lib/merge-gate.ts)"
     }
 ```
 

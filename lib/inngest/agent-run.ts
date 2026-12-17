@@ -7,6 +7,7 @@ import { getRun } from "@/lib/agent-runs";
 import {
   beginStage,
   handleNeedsInfo,
+  mergeNeedsOwner,
   mergeTimedOut,
   notifyMerged,
   openPullRequest,
@@ -263,9 +264,10 @@ export const agentTaskRun = inngest.createFunction(
     for (let attempt = 1; attempt <= MERGE_ATTEMPTS; attempt++) {
       const outcome = await step.run(`merge-${attempt}`, async () => {
         const pr = await getRunPullRequest(runId);
-        return pr ? mergeAgentPullRequest(pr) : { status: "error" as const, reason: "The run has no pull request." };
+        return pr ? mergeAgentPullRequest(pr, { automatic: true }) : { status: "error" as const, reason: "The run has no pull request." };
       });
       if (outcome.status !== "pending") {
+        if (outcome.status === "unverified") await step.run("merge-unverified", () => mergeNeedsOwner(runId, outcome.reason));
         if (outcome.status === "error") await step.run("merge-error", () => stopRun(runId, outcome.reason, null));
         if (outcome.status === "merged") await step.run("merged-notice", () => notifyMerged(runId));
         return { merge: outcome.status };
