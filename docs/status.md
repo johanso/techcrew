@@ -38,10 +38,10 @@ Where the project stands, what's not real yet, and what to tackle next. Last upd
 | Follow-up card from the Tester on merge conflict / failing build | ✅ Real | `lib/pull-requests.ts` |
 | Running the follow-up card fixes the PR: continues on its branch, the Developer merges the default branch in and resolves conflicts (`merge_default_branch`, `read_conflict`, `resolve_conflict`, `finish_merge`) | 🟡 Code + unit tests (merge verified on a local git repository); not run against GitHub or in a live run yet | `lib/branch-merge.ts`, `lib/merge-config.ts`, `lib/diff3.ts`, `lib/pull-requests.ts` |
 | Overview page (stats, upcoming tasks, recent activity) | ✅ Real, from the board and the activity feed | `lib/overview.ts`, `lib/activity.ts` |
-| AI Team: six default agents with faces, configure dialog (permissions, skills), Trust Score, spending, activity drawer, live working state | ✅ Real, persisted | `components/ai-team`, `lib/agents.ts`, `public/agents` |
-| Agent skills: built-ins vendored by `npm run skills:sync` (modern-web-guidance, chrome-extensions, interface-design), uploads with validation + security scan + AI review, per-agent switches, `search_skill` / `read_skill` in every stage, always-loaded playbooks in the prompt, findings in the trust score | ✅ Real (server verified against the dev database with one real AI review; UI rendered with real data but not clicked through; a simulated run with skills not run end to end) | `agent-skills/`, `lib/agent-skills.ts`, `lib/skill-*.ts`, `components/skills`, `/settings/skills` |
+| AI Team: six default agents with faces, configure dialog (model, budget, skills), spending, activity drawer, live working state | ✅ Real, persisted | `components/ai-team`, `lib/agents.ts`, `public/agents` |
+| Agent skills: built-ins vendored by `npm run skills:sync` (modern-web-guidance, chrome-extensions, interface-design), uploads with validation + security scan + AI review, per-agent switches, `search_skill` / `read_skill` in every stage, always-loaded playbooks in the prompt, findings shown on the skill | ✅ Real (server verified against the dev database with one real AI review; UI rendered with real data but not clicked through; a simulated run with skills not run end to end) | `agent-skills/`, `lib/agent-skills.ts`, `lib/skill-*.ts`, `components/skills`, `/settings/skills` |
 | Live process (AI Team page): the six steps of each card in flight, live polling | ✅ Real | `components/ai-team/live-process.tsx`, `lib/live-process.ts` |
-| AI drafting of instructions + AI-assisted trust scans | ✅ Real, needs an OpenAI, Anthropic or OpenRouter key (in that order) | `lib/agent-ai.ts` |
+| AI drafting of instructions + AI review of uploaded skills | ✅ Real, needs an OpenAI, Anthropic or OpenRouter key (in that order) | `lib/agent-ai.ts` |
 | Pull Requests page (agent PRs, approval and test verdicts, risk, Merge) | ✅ Real | `components/pull-requests`, `lib/pull-requests.ts` |
 | Activity page (workspace timeline, incl. people's card moves, edits and removals) | ✅ Real | `lib/activity.ts`, `components/activity` |
 | Notifications (header bell): PR ready, merged, merge blocked, needs info, run stopped, out of credit, provider switched | ✅ Real (polled every 30 s) | `lib/notifications.ts`, `components/dashboard/notifications-menu.tsx` |
@@ -54,10 +54,7 @@ Where the project stands, what's not real yet, and what to tackle next. Last upd
 
 ## Dummy data and placeholders
 
-Each is marked in code with `⚠️ DUMMY DATA` or `⚠️ PLACEHOLDER`:
-
-- **Some permissions have no tool behind them**: Web research and Read environment secrets are
-  stored and scored but no agent tool exists for them (see [features.md](features.md#ai-team)).
+Each is marked in code with `⚠️ DUMMY DATA` or `⚠️ PLACEHOLDER`. None at the moment.
 
 ## Known limitations
 

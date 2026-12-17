@@ -46,6 +46,24 @@ heading. See [Releasing](docs/roadmap.md#releasing).
   `memory_proposals`, `workspaces.memory_auto_learn` and `memory_librarian` (included in backups): run
   `npm run db:migrate` (`npm run dev` applies it at start).
 
+### Changed
+- **An agent's tools come from its stage, not from per-agent permissions.** Every stage reads the repository; the
+  Developer writes and merges on its branch; the Reviewer, Security, the Lead and the Tester get the diff and the checks.
+  The environment adds the rest: with the sandbox on the Developer and the Tester run tests, builds and commands, and the
+  Developer may change dependencies (`add_dependency` and manifests; before, only with *Manage dependencies*, off by
+  default); with previews on the Tester gets the browser. The limits stay in the environment: protected paths
+  (`.github/workflows/`, `.env*`, `.git/`, `.techteam/`), the run's own branch, the lockfile rules, the sandbox and the
+  risk floor. A merge's follow-up card is now on the board only (no GitHub issue), and the Tester's test report is no
+  longer posted on the pull request (both were tied to permissions; the report was off by default).
+
+### Removed
+- **Per-agent permissions and the Trust Score**: the configure dialog's Permissions section, the Trust Score tile,
+  ring and card chip, **Scan again** and the AI trust review, the "assumes a permission" warning on skills
+  (`techteam-requires` is ignored) and the trust rescans when skills change. Uploaded skills keep their rule scan and AI
+  review, with findings shown on the skill. `agents.skills` (permissions), `agents.trust_score`, `trust_report`,
+  `trust_scanned_at` and `agent_skills.requires_permissions` are no longer read or written; they stay in the database
+  until a later migration drops them.
+
 ### Fixed
 - **An open redirect after sign-in.** A `next` such as `/<tab>/evil.example` passed the check, and browsers drop the tab
   and read it as another site. Destinations with control characters or backslashes are refused now.

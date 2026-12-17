@@ -13,10 +13,8 @@ import {
   DESCRIPTION_MAX,
   INSTRUCTIONS_MAX,
   INSTRUCTIONS_MIN,
-  PERMISSION_BY_ID,
   formatCents,
   isAgentKey,
-  isPermissionId,
   agentModel,
   agentModelFor,
   defaultProvider,
@@ -26,7 +24,6 @@ import {
   type AgentModelId,
   type AgentProvider,
   type AgentTone,
-  type PermissionId,
   type ProviderStatus,
 } from "@/lib/agent-config";
 import {
@@ -42,11 +39,10 @@ import {
 } from "@/lib/agent-run-config";
 import { getEndedStages, getWorkingAgents } from "@/lib/agent-runs";
 import { getAIKeys, keyStatus } from "@/lib/ai-keys";
-import { ensureBuiltinSkills, getEnabledSkillIds, getTrustSkills } from "@/lib/agent-skills";
+import { ensureBuiltinSkills, getEnabledSkillIds } from "@/lib/agent-skills";
 import { ISSUE_TYPES, type IssueType } from "@/lib/board-config";
 import { ciForRound } from "@/lib/ci-gate";
 import { LIVE_ACTIONS, agentDoingSentence, type LiveRun, type LiveStage } from "@/lib/live-process";
-import { scanAgentRules, type TrustReport } from "@/lib/agent-trust";
 import { getModelCatalog } from "@/lib/model-catalog";
 import { catalogLabel, findModel, isModelId, modelProvider, type ModelCatalog } from "@/lib/model-catalog-config";
 
@@ -163,9 +159,9 @@ export function agentMaxTurns(row: Pick<AgentRow, "key" | "maxTurns">) {
 // ── Defaults ───────────────────────────────────────────────────────────────────
 
 /**
- * Creates any of the default agents this workspace doesn't have yet, each with a first (rule-based) trust
- * scan, then the built-in skills with their default assignments (ensureBuiltinSkills). Safe to call on every
- * request: concurrent calls can't duplicate thanks to (workspace_id, key).
+ * Creates any of the default agents this workspace doesn't have yet, then the built-in skills with their default
+ * assignments (ensureBuiltinSkills). Safe to call on every request: concurrent calls can't duplicate thanks to
+ * (workspace_id, key).
  */
 export async function ensureDefaultAgents(workspaceId: number) {
   const existing = await db.select({ key: agents.key }).from(agents).where(eq(agents.workspaceId, workspaceId));
@@ -182,8 +178,6 @@ export async function ensureDefaultAgents(workspaceId: number) {
       missing.map((key) => {
         const { defaults } = AGENT_ROLES[key];
         const model = roleDefaultModel(catalog, key, provider);
-        const monthlyBudgetCents = defaults.monthlyBudgetUsd * 100;
-        const report = scanAgentRules({ key, instructions: defaults.instructions, permissions: defaults.permissions, monthlyBudgetCents });
         return {
           workspaceId,
           key,
@@ -191,12 +185,8 @@ export async function ensureDefaultAgents(workspaceId: number) {
           instructions: defaults.instructions,
           model,
           providerModels: { [provider]: model },
-          permissions: defaults.permissions,
-          monthlyBudgetCents,
+          monthlyBudgetCents: defaults.monthlyBudgetUsd * 100,
           maxTurns: defaults.maxTurns,
-          trustScore: report.score,
-          trustReport: report,
-          trustScannedAt: now,
         };
       })
     )
@@ -205,18 +195,14 @@ export async function ensureDefaultAgents(workspaceId: number) {
 
   if (inserted.length) {
     await db.insert(agentActivity).values(
-      inserted.flatMap((row) => [
-        { workspaceId, agentId: row.id, kind: "joined", title: "Joined the team", detail: "Created with the default configuration.", createdAt: now },
-        {
-          workspaceId,
-          agentId: row.id,
-          kind: "scan",
-          title: `Trust scan: ${row.trustScore}/100`,
-          detail: row.trustReport?.summary ?? null,
-          // A millisecond later, so it lists above "Joined the team".
-          createdAt: new Date(now.getTime() + 1),
-        },
-      ])
+      inserted.map((row) => ({
+        workspaceId,
+        agentId: row.id,
+        kind: "joined",
+        title: "Joined the team",
+        detail: "Created with the default configuration.",
+        createdAt: now,
+      }))
     );
   }
   // New agents get their role's built-in skills.
@@ -320,7 +306,6 @@ export type AgentView = Agent & {
   modelLabel: string;
   /** Whether the catalog still offers the model; false: an older model the agent keeps until it's changed. */
   modelCurrent: boolean;
-  permissions: PermissionId[];
   /** Ids of the library skills switched on for this agent (agent_skill_assignments). */
   skillIds: number[];
   monthlyBudgetCents: number;
@@ -336,9 +321,6 @@ export type AgentView = Agent & {
     projectedMicros: number;
     resetsAt: string;
   };
-  trust: TrustReport | null;
-  /** The name of the model the trust report scored, when it names one. */
-  trustModelLabel: string | null;
   activity: AgentActivityView[];
 };
 
@@ -346,8 +328,6 @@ export type AgentTeamStats = {
   total: number;
   active: number;
   working: number;
-  trustAverage: number | null;
-  lowestTrust: { name: string; score: number } | null;
   monthSpendMicros: number;
   monthBudgetCents: number;
 };
@@ -417,7 +397,6 @@ export async function getAgentTeam(
         model: activeAgentModel(row),
         modelLabel: catalogLabel(catalog, activeAgentModel(row)),
         modelCurrent: Boolean(findModel(catalog, activeAgentModel(row))?.current),
-        permissions: row.permissions.filter(isPermissionId),
         skillIds: skillIds.get(key) ?? [],
         monthlyBudgetCents: row.monthlyBudgetCents,
         maxTurns: agentMaxTurns(row),
@@ -430,8 +409,6 @@ export async function getAgentTeam(
           projectedMicros: Math.round((monthMicros / elapsedDays) * monthDays),
           resetsAt: end.toISOString(),
         },
-        trust: row.trustReport ?? null,
-        trustModelLabel: row.trustReport?.model ? catalogLabel(catalog, row.trustReport.model) : null,
         activity: activityRows
           .filter((a) => a.agentId === row.id)
           .slice(0, ACTIVITY_PER_AGENT)
@@ -447,17 +424,12 @@ export async function getAgentTeam(
     ];
   });
 
-  const scored = views.filter((v) => v.trust);
-  const lowest = scored.reduce<AgentView | null>((low, v) => (!low || v.trust!.score < low.trust!.score ? v : low), null);
-
   return {
     agents: views,
     stats: {
       total: views.length,
       active: views.filter((v) => v.enabled).length,
       working: views.filter((v) => v.status === "working").length,
-      trustAverage: scored.length ? Math.round(scored.reduce((sum, v) => sum + v.trust!.score, 0) / scored.length) : null,
-      lowestTrust: lowest ? { name: lowest.name, score: lowest.trust!.score } : null,
       monthSpendMicros: views.reduce((sum, v) => sum + v.spend.monthMicros, 0),
       monthBudgetCents: views.reduce((sum, v) => sum + v.monthlyBudgetCents, 0),
     },
@@ -677,13 +649,12 @@ export type AgentConfigInput = {
   description: string;
   instructions: string;
   model: AgentModelId;
-  permissions: PermissionId[];
   monthlyBudgetCents: number;
   maxTurns: number;
   enabled: boolean;
 };
 
-export type AgentConfigField = "description" | "instructions" | "model" | "permissions" | "budget" | "maxTurns";
+export type AgentConfigField = "description" | "instructions" | "model" | "budget" | "maxTurns";
 
 export type ParseResult =
   | { ok: true; value: AgentConfigInput }
@@ -706,9 +677,6 @@ export function parseAgentConfigInput(raw: unknown): ParseResult {
   // The shape only: whether the catalog offers it is checked by the save (saveAgentAction).
   if (!isModelId(input.model)) errors.model = "Choose a model.";
 
-  const permissions = Array.isArray(input.permissions) ? [...new Set(input.permissions.filter(isPermissionId))] : [];
-  if (!permissions.length) errors.permissions = "Grant at least one permission.";
-
   const budget = typeof input.monthlyBudgetUsd === "number" ? input.monthlyBudgetUsd : Number.NaN;
   if (!Number.isFinite(budget) || budget < BUDGET_MIN_USD || budget > BUDGET_MAX_USD) {
     errors.budget = `Set a budget between $${BUDGET_MIN_USD} and $${BUDGET_MAX_USD.toLocaleString()}.`;
@@ -726,7 +694,6 @@ export function parseAgentConfigInput(raw: unknown): ParseResult {
       description,
       instructions,
       model: input.model as string,
-      permissions,
       monthlyBudgetCents: Math.round(budget * 100),
       maxTurns,
       enabled: input.enabled !== false,
@@ -734,19 +701,13 @@ export function parseAgentConfigInput(raw: unknown): ParseResult {
   };
 }
 
-/** "Instructions, model (GPT-6.1 Sol → GPT-6 Luna), permissions (+Web research)" — for the activity log. */
+/** "Instructions, model (GPT-6.1 Sol → GPT-6 Luna), budget ($50.00 → $100.00)" — for the activity log. */
 function describeChanges(row: AgentRow, next: AgentConfigInput, catalog: ModelCatalog) {
   const modelLabel = (id: string) => catalogLabel(catalog, id);
   const changes: string[] = [];
   if (row.description !== next.description) changes.push("description");
   if (row.instructions !== next.instructions) changes.push("instructions");
   if (row.model !== next.model) changes.push(`model (${modelLabel(row.model)} → ${modelLabel(next.model)})`);
-  const added = next.permissions.filter((s) => !row.permissions.includes(s));
-  const removed = row.permissions.filter((s) => !next.permissions.includes(s as PermissionId)) as PermissionId[];
-  if (added.length || removed.length) {
-    const parts = [...added.map((s) => `+${PERMISSION_BY_ID[s].name}`), ...removed.filter(isPermissionId).map((s) => `−${PERMISSION_BY_ID[s].name}`)];
-    changes.push(`permissions (${parts.join(", ")})`);
-  }
   if (row.monthlyBudgetCents !== next.monthlyBudgetCents) {
     changes.push(`budget (${formatCents(row.monthlyBudgetCents)} → ${formatCents(next.monthlyBudgetCents)})`);
   }
@@ -754,10 +715,7 @@ function describeChanges(row: AgentRow, next: AgentConfigInput, catalog: ModelCa
   return changes;
 }
 
-/**
- * Saves the dialog's configuration. When anything the trust score depends on changes, the rule scan re-runs so
- * the score never describes a configuration that no longer exists.
- */
+/** Saves the dialog's configuration and logs what changed. */
 export async function updateAgentConfig(workspaceId: number, key: AgentKey, input: AgentConfigInput) {
   const row = await getAgentRow(workspaceId, key);
   if (!row) return null;
@@ -765,11 +723,6 @@ export async function updateAgentConfig(workspaceId: number, key: AgentKey, inpu
   if (!provider) return null;
 
   const changes = describeChanges(row, input, await getModelCatalog());
-  const trustInputsChanged =
-    row.instructions !== input.instructions ||
-    row.monthlyBudgetCents !== input.monthlyBudgetCents ||
-    row.permissions.join() !== input.permissions.join();
-  const report = trustInputsChanged ? scanAgentRules({ key, ...input, skills: await getTrustSkills(row.id) }) : null;
   const now = new Date();
 
   await db
@@ -779,18 +732,16 @@ export async function updateAgentConfig(workspaceId: number, key: AgentKey, inpu
       // Remembered per provider, so a provider switch and back keeps this choice.
       providerModels: { ...row.providerModels, [provider]: input.model },
       updatedAt: now,
-      ...(report ? { trustScore: report.score, trustReport: report, trustScannedAt: now } : {}),
     })
     .where(eq(agents.id, row.id));
 
   if (changes.length) {
-    const scoreNote = report && row.trustScore !== null && report.score !== row.trustScore ? ` Trust score ${row.trustScore} → ${report.score}.` : "";
     await logAgentActivity({
       workspaceId,
       agentId: row.id,
       kind: "configured",
       title: "Configuration updated",
-      detail: `Changed ${changes.join(", ")}.${scoreNote}`,
+      detail: `Changed ${changes.join(", ")}.`,
     });
   }
   if (row.enabled !== input.enabled) {
@@ -851,41 +802,6 @@ export async function moveAgentsToProvider(workspaceId: number, from: AgentProvi
     moved++;
   }
   return moved;
-}
-
-/**
- * Re-runs the rule-based trust scan on the saved configuration after something it weighs changed outside the
- * dialog (a skill switched on or off, a new skill version). Returns the new score, or null when nothing was rescanned.
- */
-export async function refreshRuleTrust(row: AgentRow) {
-  if (!isAgentKey(row.key)) return null;
-  const report = scanAgentRules({
-    key: row.key,
-    instructions: row.instructions,
-    permissions: row.permissions.filter(isPermissionId),
-    monthlyBudgetCents: row.monthlyBudgetCents,
-    skills: await getTrustSkills(row.id),
-  });
-  await db
-    .update(agents)
-    .set({ trustScore: report.score, trustReport: report, trustScannedAt: new Date(report.scannedAt) })
-    .where(eq(agents.id, row.id));
-  return report.score;
-}
-
-export async function saveTrustScan(row: AgentRow, report: TrustReport, costMicros: number) {
-  await db
-    .update(agents)
-    .set({ trustScore: report.score, trustReport: report, trustScannedAt: new Date(report.scannedAt) })
-    .where(eq(agents.id, row.id));
-  await logAgentActivity({
-    workspaceId: row.workspaceId,
-    agentId: row.id,
-    kind: "scan",
-    title: `Trust scan: ${report.score}/100${report.mode === "ai" ? " (AI-assisted)" : ""}`,
-    detail: report.summary,
-    costMicros,
-  });
 }
 
 // ── Running ────────────────────────────────────────────────────────────────────

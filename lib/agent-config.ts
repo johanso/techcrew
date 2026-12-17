@@ -10,8 +10,8 @@ import {
 import { SEED_CATALOG } from "@/lib/model-seed";
 
 /**
- * AI Team vocabulary shared by server and client: the six agent roles, the permissions catalog, the companies an
- * agent can work on, and each role's default configuration. The models themselves are data: the model catalog
+ * AI Team vocabulary shared by server and client: the six agent roles, the companies an agent
+ * can work on, and each role's default configuration. The models themselves are data: the model catalog
  * (lib/model-catalog-config.ts). No React, no DB — safe to import anywhere.
  */
 
@@ -26,46 +26,6 @@ export function isAgentKey(value: unknown): value is AgentKey {
 
 /** Identity shown wherever an agent appears (board cards, activity, overview). Fixed per role. */
 export type Agent = { id: AgentKey; name: string; role: string; tone: AgentTone };
-
-// ── Permissions ────────────────────────────────────────────────────────────────
-
-export type PermissionRisk = "low" | "medium" | "high" | "critical";
-export type PermissionCategory = "repository" | "collaboration" | "execution" | "research";
-
-export type Permission = { id: string; name: string; description: string; category: PermissionCategory; risk: PermissionRisk };
-
-/** Everything an agent may be allowed to do. The trust scan weighs these by `risk`. */
-export const PERMISSIONS = [
-  { id: "repo.read", name: "Read repository", description: "Browse files, history and branches of the linked repository.", category: "repository", risk: "low" },
-  { id: "code.write", name: "Write code on branches", description: "Commit changes to agent branches. Never the default branch.", category: "repository", risk: "medium" },
-  { id: "tests.write", name: "Write tests", description: "Add and update test files and fixtures.", category: "repository", risk: "medium" },
-  { id: "deps.manage", name: "Manage dependencies", description: "Add, remove or upgrade packages in manifests and lockfiles.", category: "repository", risk: "high" },
-  { id: "issues.read", name: "Read board & issues", description: "Read board cards, GitHub issues and their comments.", category: "collaboration", risk: "low" },
-  { id: "issues.comment", name: "Comment on issues", description: "Post comments on issues and board cards.", category: "collaboration", risk: "medium" },
-  { id: "issues.create", name: "File issues", description: "Open new GitHub issues, for example to report bugs.", category: "collaboration", risk: "medium" },
-  { id: "pr.open", name: "Open pull requests", description: "Open pull requests from agent branches.", category: "collaboration", risk: "medium" },
-  { id: "pr.review", name: "Review pull requests", description: "Comment on and approve or request changes on pull requests.", category: "collaboration", risk: "low" },
-  { id: "pr.merge", name: "Merge pull requests", description: "Merge pull requests into the default branch without a human.", category: "collaboration", risk: "critical" },
-  { id: "ci.read", name: "Read CI results", description: "Read workflow runs, check results and logs.", category: "execution", risk: "low" },
-  { id: "tests.run", name: "Run tests in a sandbox", description: "Install dependencies and run the repository's test and build commands.", category: "execution", risk: "high" },
-  { id: "secrets.read", name: "Read environment secrets", description: "Read the workspace's environment variables and secrets.", category: "execution", risk: "critical" },
-  { id: "web.research", name: "Web research", description: "Search the web and read documentation pages.", category: "research", risk: "medium" },
-] as const satisfies readonly Permission[];
-
-export type PermissionId = (typeof PERMISSIONS)[number]["id"];
-
-export const PERMISSION_BY_ID: Record<PermissionId, Permission> = Object.fromEntries(PERMISSIONS.map((s) => [s.id, s])) as Record<PermissionId, Permission>;
-
-export function isPermissionId(value: unknown): value is PermissionId {
-  return typeof value === "string" && value in PERMISSION_BY_ID;
-}
-
-export const PERMISSION_CATEGORIES: { id: PermissionCategory; label: string }[] = [
-  { id: "repository", label: "Repository" },
-  { id: "collaboration", label: "Collaboration" },
-  { id: "execution", label: "Execution" },
-  { id: "research", label: "Research" },
-];
 
 // ── Models ─────────────────────────────────────────────────────────────────────
 
@@ -182,7 +142,6 @@ export type AgentDefaults = {
    * routine checks. The model itself comes from the catalog.
    */
   tier: ModelTier;
-  permissions: PermissionId[];
   monthlyBudgetUsd: number;
   /** Model turns per pipeline stage (see MAX_TURNS_MIN/MAX in agent-run-config). */
   maxTurns: number;
@@ -199,7 +158,6 @@ export const AGENT_ROLES: Record<AgentKey, AgentRole> = {
     defaults: {
       description: "Breaks cards down into clear plans with acceptance criteria, risks and estimates before work starts.",
       tier: "balanced",
-      permissions: ["repo.read", "issues.read", "issues.comment", "web.research"],
       monthlyBudgetUsd: 25,
       maxTurns: 12,
       instructions: `You are the Analyst on this team. You turn a board card into a clear, buildable plan before anyone writes code.
@@ -230,7 +188,6 @@ Boundaries:
     defaults: {
       description: "Implements planned cards on a branch and opens small, tested pull requests.",
       tier: "balanced",
-      permissions: ["repo.read", "issues.read", "code.write", "pr.open", "tests.run", "ci.read"],
       monthlyBudgetUsd: 100,
       maxTurns: 40,
       instructions: `You are the Developer on this team. You implement planned cards as small, reviewable pull requests.
@@ -259,7 +216,6 @@ Boundaries:
     defaults: {
       description: "Reviews pull requests for correctness, security and code quality before a human approves them.",
       tier: "balanced",
-      permissions: ["repo.read", "issues.read", "pr.review", "ci.read", "issues.comment"],
       monthlyBudgetUsd: 50,
       maxTurns: 15,
       instructions: `You are the Reviewer on this team. You review pull requests from agents and teammates before a human approves them.
@@ -288,7 +244,6 @@ Boundaries:
     defaults: {
       description: "Checks every change for leaked secrets, injection, unsafe permissions and risky dependencies.",
       tier: "balanced",
-      permissions: ["repo.read", "issues.read", "pr.review", "ci.read"],
       monthlyBudgetUsd: 50,
       maxTurns: 15,
       instructions: `You are the Security reviewer on this team. You review every pull request for security problems, alongside the code Reviewer, before the Lead decides whether it can merge.
@@ -316,7 +271,6 @@ Boundaries:
     defaults: {
       description: "Combines the code and security reviews, decides on rework and rates the change's risk before merge.",
       tier: "balanced",
-      permissions: ["repo.read", "issues.read", "pr.review", "ci.read"],
       monthlyBudgetUsd: 40,
       maxTurns: 8,
       instructions: `You are the Lead on this team. You make the call on every pull request after the Reviewer and the Security reviewer have looked at it.
@@ -342,7 +296,6 @@ Boundaries:
     defaults: {
       description: "Writes and runs tests, reproduces bugs and reports results on cards and pull requests.",
       tier: "fast",
-      permissions: ["repo.read", "issues.read", "tests.write", "tests.run", "ci.read", "issues.create"],
       monthlyBudgetUsd: 50,
       maxTurns: 12,
       instructions: `You are the Tester on this team. You make sure every change works as intended and keeps working.

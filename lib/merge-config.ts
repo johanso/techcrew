@@ -1,4 +1,3 @@
-import type { PermissionId } from "@/lib/agent-config";
 import { isLockfile, isManifestPath, isProtectedPath } from "@/lib/repo-paths";
 
 /**
@@ -62,7 +61,7 @@ export type ConflictRoute =
   | { route: "agent"; kind: "content" | "delete" }
   | { route: "refused"; reason: string };
 
-export function routeConflict(conflict: PlannedConflict, permissions: readonly PermissionId[]): ConflictRoute {
+export function routeConflict(conflict: PlannedConflict, dependencies: boolean): ConflictRoute {
   const { path, ours, theirs } = conflict;
   if (isProtectedPath(path)) return { route: "refused", reason: `${path} is protected (CI workflows, env files, git internals and the Brain's memory folder), so agents can't merge it` };
   const sides = [ours, theirs].filter((side): side is TreeEntry => side !== null);
@@ -70,8 +69,8 @@ export function routeConflict(conflict: PlannedConflict, permissions: readonly P
     return { route: "refused", reason: `${path} is a submodule or a symbolic link, which agents can't merge` };
   }
   if (isLockfile(path)) return { route: "lockfile" };
-  if (isManifestPath(path) && !permissions.includes("deps.manage")) {
-    return { route: "refused", reason: `${path} is a dependency manifest and the Developer doesn't have the "Manage dependencies" permission` };
+  if (isManifestPath(path) && !dependencies) {
+    return { route: "refused", reason: `${path} is a dependency manifest, and the Developer changes dependencies only when the workspace's sandbox is on` };
   }
   return { route: "agent", kind: ours && theirs ? "content" : "delete" };
 }

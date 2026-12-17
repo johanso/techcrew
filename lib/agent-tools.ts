@@ -2,7 +2,6 @@ import "server-only";
 
 import type { FunctionTool } from "openai/resources/responses/responses";
 
-import type { PermissionId } from "@/lib/agent-config";
 import type { AgentStage } from "@/lib/agent-run-config";
 import { readSkill, searchSkill, type AgentSkill } from "@/lib/agent-skills";
 import { readMemory, searchMemory, type AgentMemory } from "@/lib/memory";
@@ -33,15 +32,16 @@ import { uploadRunScreenshot } from "@/lib/storage";
 
 /**
  * The tools an agent can call while it works a stage, backed by the GitHub API with the workspace owner's token.
- * What an agent gets depends on its stage and its granted permissions, so permissions are enforced, not just declared.
+ * What an agent gets depends only on its stage and the environment (working branch, sandbox, previews, references,
+ * notes, skills): the limits live there and in the path guards (lib/repo-paths.ts), not in per-agent permissions.
  * Agents with skills switched on also get search_skill and read_skill (read-only, any stage), and when the Brain has notes for
  * the workspace (lib/memory.ts) every agent gets search_memory and read_memory (read-only, any stage; only the workspace's
  * and its owner's notes, always through visibleNotes). On a card with references
  * every agent gets list_references and read_reference (read-only; images come back as image input). With the workspace's sandbox on,
- * "Run tests in a sandbox" adds run_tests, run_build and run_command on the working branch (lib/sandbox), and with
+ * the Developer and the Tester get run_tests, run_build and run_command on the working branch (lib/sandbox), and with
  * previews on too, browse_preview for the Tester: a headless browser on the run's live preview (lib/sandbox/browser.ts).
- * "Manage dependencies" with the sandbox on gives the Developer add_dependency (npm resolves the package in the sandbox,
- * then one commit of package.json and the lockfile through the GitHub API).
+ * The sandbox also lets the Developer change dependencies: add_dependency (npm resolves the package in the sandbox,
+ * then one commit of package.json and the lockfile through the GitHub API) and writes to manifests.
  * The Developer also gets the merge tools (lib/branch-merge.ts): merge_default_branch brings the default branch into the
  * working branch, read_conflict / resolve_conflict / finish_merge resolve its conflicts and commit the merge.
  * Every result is a string for the model; recoverable errors are returned as text so the agent can adjust.
@@ -56,7 +56,6 @@ export type ToolContext = {
   /** The run's working branch (null before the developer creates it). */
   branch: string | null;
   stage: AgentStage;
-  permissions: PermissionId[];
   /** Skills switched on for the agent (lib/agent-skills.ts); search_skill and read_skill only reach these. */
   skills: AgentSkill[];
   /** The notes of the Brain this agent may see (lib/memory.ts); search_memory and read_memory only reach these. Null: none. */
@@ -82,8 +81,16 @@ const WRITE_BYTES_MAX = 200_000;
 
 const clip = (text: string, max = OUTPUT_MAX) => (text.length > max ? `${text.slice(0, max)}\n… [truncated ${text.length - max} characters]` : text);
 
+/**
+ * Whether the stage may change dependencies (manifests, add_dependency): the Developer on its branch with the sandbox
+ * on, where npm resolves packages. Without it a manifest edit would leave the lockfile behind.
+ */
+export function dependenciesAllowed(ctx: Pick<ToolContext, "stage" | "branch"> & { sandbox?: ToolContext["sandbox"] }) {
+  return Boolean(ctx.sandbox && ctx.branch && ctx.stage === "development");
+}
+
 // Protected paths and manifests: lib/repo-paths.ts (the merge tools use the same rules).
-const writeRefusal = (ctx: ToolContext, path: string) => pathWriteRefusal(path, ctx.permissions);
+const writeRefusal = (ctx: ToolContext, path: string) => pathWriteRefusal(path, dependenciesAllowed(ctx));
 
 // ── Definitions ────────────────────────────────────────────────────────────────
 
@@ -259,11 +266,12 @@ export type ToolName = keyof typeof TOOLS;
 const BRANCH_READERS: AgentStage[] = ["review", "security", "approval", "testing"];
 
 /**
- * Tools for this stage, filtered by the agent's permissions; the skill tools when it has skills switched on; the
- * sandbox tools when the workspace's sandbox is on and the agent may run tests.
+ * Tools for this stage: reading for everyone, writing and merging for the Developer on its branch, the diff and checks
+ * for the stages that judge the branch; then what the environment adds: the sandbox tools (Developer, Tester), the
+ * browser (Tester, previews on), add_dependency (dependenciesAllowed), skills, notes and references.
  */
 export function toolsFor(
-  ctx: Pick<ToolContext, "stage" | "permissions" | "branch"> & {
+  ctx: Pick<ToolContext, "stage" | "branch"> & {
     skills?: readonly unknown[];
     memory?: ToolContext["memory"];
     sandbox?: ToolContext["sandbox"];
@@ -271,24 +279,19 @@ export function toolsFor(
     references?: ToolContext["references"];
   }
 ): FunctionTool[] {
-  const has = (permission: PermissionId) => ctx.permissions.includes(permission);
-  const names: ToolName[] = [];
-  if (has("repo.read")) names.push("list_files", "read_file", "search_code");
-  if (ctx.stage === "development" && has("code.write") && ctx.branch) {
+  const names: ToolName[] = ["list_files", "read_file", "search_code"];
+  if (ctx.stage === "development" && ctx.branch) {
     names.push("write_file", "replace_in_file", "delete_file", "merge_default_branch", "read_conflict", "resolve_conflict", "finish_merge");
   }
-  if (BRANCH_READERS.includes(ctx.stage) && ctx.branch) {
-    if (has("repo.read")) names.push("get_diff");
-    if (has("ci.read")) names.push("get_checks");
-  }
-  if (ctx.sandbox && ctx.branch && SANDBOX_STAGES.includes(ctx.stage) && has("tests.run")) {
+  if (BRANCH_READERS.includes(ctx.stage) && ctx.branch) names.push("get_diff", "get_checks");
+  if (ctx.sandbox && ctx.branch && SANDBOX_STAGES.includes(ctx.stage)) {
     if (ctx.sandbox.commands.test) names.push("run_tests");
     if (ctx.sandbox.commands.build) names.push("run_build");
     names.push("run_command");
   }
-  // It commits, so it goes where code is written; it runs no code (lockfile only, no scripts), so not tests.run.
-  if (ctx.sandbox && ctx.branch && ctx.stage === "development" && has("code.write") && has("deps.manage")) names.push("add_dependency");
-  if (ctx.preview && ctx.branch && PREVIEW_STAGES.includes(ctx.stage) && has("tests.run")) names.push("browse_preview");
+  // It commits, so it goes where code is written; it runs no code (lockfile only, no scripts).
+  if (dependenciesAllowed(ctx)) names.push("add_dependency");
+  if (ctx.preview && ctx.branch && PREVIEW_STAGES.includes(ctx.stage)) names.push("browse_preview");
   if (ctx.skills?.length) names.push("search_skill", "read_skill");
   if (ctx.memory?.notes.length) names.push("search_memory", "read_memory");
   if (ctx.references?.items.length) names.push("list_references", "read_reference");
@@ -503,8 +506,7 @@ function mergeContext(ctx: ToolContext): MergeContext {
     defaultBranch: ctx.defaultBranch,
     branch: ctx.branch,
     runId: ctx.runId,
-    permissions: ctx.permissions,
-    canAddDependency: toolsFor(ctx).some((tool) => tool.name === "add_dependency"),
+    canAddDependency: dependenciesAllowed(ctx),
   };
 }
 

@@ -5,7 +5,6 @@ import type { AgentModelId, AgentProvider } from "@/lib/agent-config";
 import type { AnalystBrief, LeadDecision, ReviewReport, RunFailure, SecurityReport, TestReport } from "@/lib/agent-run-config";
 import type { SkillScan } from "@/lib/agent-skills-config";
 import type { RunWaiting } from "@/lib/cli-agents-config";
-import type { TrustReport } from "@/lib/agent-trust";
 import type { CiResult } from "@/lib/ci-gate";
 import type { PendingMerge } from "@/lib/merge-config";
 import type { LibrarianState, ProposalEvidence, ProposalNote, ProposalTarget } from "@/lib/memory-proposals";
@@ -198,17 +197,18 @@ export const agents = pgTable(
     model: text("model").notNull(),
     // The model this agent last used on each company, so an out-of-credit move there and back restores the choice.
     providerModels: jsonb("provider_models").$type<Partial<Record<AgentProvider, AgentModelId>>>().notNull().default({}),
-    // Permission ids from PERMISSIONS (lib/agent-config.ts). The column kept its v0.1 name "skills"; "skills" now
-    // means the installable knowledge packs in agent_skills.
+    // Per-agent permissions (SQL name "skills", from v0.1).
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     permissions: text("skills").array().notNull().default(sql`'{}'::text[]`),
     monthlyBudgetCents: integer("monthly_budget_cents").notNull(),
     // Model turns allowed per stage before the agent must submit its result. Null = the role's default.
     maxTurns: integer("max_turns"),
     // Paused agents don't pick up work (Run refuses).
     enabled: boolean("enabled").default(true).notNull(),
-    // Latest Trust Score scan (lib/agent-trust.ts). Score is duplicated out of the report for queries.
+    // The Trust Score's last scan.
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     trustScore: integer("trust_score"),
-    trustReport: jsonb("trust_report").$type<TrustReport>(),
+    trustReport: jsonb("trust_report"),
     trustScannedAt: timestamp("trust_scanned_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -253,7 +253,8 @@ export const agentSkills = pgTable(
     scan: jsonb("scan").$type<SkillScan>(),
     // Agent role keys the skill fits: pre-checked on install, "Recommended for" in the configure dialog.
     suggestedRoles: text("suggested_roles").array().notNull().default(sql`'{}'::text[]`),
-    // Permission ids the skill assumes (metadata techteam-requires); the dialog warns when an agent lacks one.
+    // Permission ids the skill assumed (metadata techteam-requires).
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     requiresPermissions: text("requires_permissions").array().notNull().default(sql`'{}'::text[]`),
     createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),

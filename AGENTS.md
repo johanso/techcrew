@@ -102,7 +102,7 @@ app/
       actions.ts          Workspace-wide reads: getTeamStatusAction (live team), getNotificationsAction,
                           markNotificationsReadAction.
       board/ ai-team/ brain/ pull-requests/ metrics/ activity/   One page.tsx per sidebar section.
-      ai-team/actions.ts  saveAgentAction, scanAgentAction, generateAgentAction
+      ai-team/actions.ts  saveAgentAction, generateAgentAction, setAgentSkillAction
                           (auth + validation).
       board/actions.ts    createCardAction, updateCardAction, moveCardsAction, removeCardAction, runCardAction,
                           answerCardAction (answer the analyst + run again), stopCardAction, mergeCardAction, switchProviderAndRetryAction (out of credit), getRunLogAction
@@ -156,9 +156,9 @@ components/
                           option-cards (radio
                           cards shared by the settings forms).
   ai-team/                AI Team: ai-team-view (page markup), agent-roster (cards + open overlay state), agent-card
-                          (live working state), agent-config-dialog (form + PermissionPicker + Draft with AI), trust-panel,
-                          spending-panel, skills-panel (only the agent's skills with switches + "Add a skill" search, setAgentSkillAction), agent-activity-sheet, agent-visuals (AgentPortrait, AgentStatusBadge, BudgetMeter,
-                          TrustRing), agent-face (the face image + initial fallback), live-process (the six steps of each
+                          (live working state), agent-config-dialog (form + Draft with AI),
+                          spending-panel, skills-panel (only the agent's skills with switches + "Add a skill" search, setAgentSkillAction), agent-activity-sheet, agent-visuals (AgentPortrait, AgentStatusBadge,
+                          BudgetMeter), agent-face (the face image + initial fallback), live-process (the six steps of each
                           card in flight), live-team (LiveTeamProvider + useLiveTeam: one poll of getTeamStatusAction; also
                           keeps the Overview's AI team card live).
   skills/                 Agent skills UI: skill-library (Settings → Agent skills page: search + agent filter, list,
@@ -214,7 +214,7 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   activity.ts             getActivityFeed(): agent_activity + cards people created + task_events, newest first;
                           WORK_ACTIVITY_KINDS.
   agent-config.ts         AI Team vocabulary shared by server + client: roles + defaults (a tier per role; roleDefaultModel),
-                          PERMISSIONS, PROVIDER_IDS / PROVIDERS, AgentModelId (a string: models are catalog data),
+                          PROVIDER_IDS / PROVIDERS, AgentModelId (a string: models are catalog data),
                           agentModelFor, fallbackProvider, limits.
   model-catalog-config.ts Pure, client-safe: the model catalog's rules (docs/model-catalog-plan.md). Route ids both ways
                           (routeOf / openRouterIdOf / modelProvider), parseCatalogResponse (eligible models of OpenRouter's
@@ -225,12 +225,10 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           refreshModelCatalog (fetch, upsert, mark unlisted; never deletes), refreshModelCatalogIfStale.
   model-seed.ts           SEED_ENTRIES / SEED_CATALOG: the pre-catalog models, used only before the first fetch and to name
                           or price a model no stored row knows. Never extended.
-  agent-trust.ts          Trust Score: scanAgentRules() (deterministic; permissions, instructions, budget, enabled uploaded
-                          skills' scan findings), trustGrade(). Pure.
   agent-skills-config.ts  Agent skills vocabulary shared by server + client: SKILL_TYPES / SKILL_LOADS / SKILL_SOURCES,
                           limits, metadata keys (skillMetadata), SkillScan + skillScanStatus, SkillView, defaultAssignment.
   agent-skills.ts         Skill library: ensureBuiltinSkills (rows + default assignments, never re-enables), getSkillLibrary,
-                          getAgentSkills / promptSkills (runtime), searchSkill / readSkill (the two tools), getTrustSkills.
+                          getAgentSkills / promptSkills (runtime), searchSkill / readSkill (the two tools).
   builtin-skills.ts       BUILTIN_SKILLS from agent-skills/catalog.json, readBuiltinFile (only catalog-listed paths).
   skill-format.ts         Pure: parseFrontmatter (YAML subset), parseSkillMarkdown (Agent Skills rules), cleanSkillPath,
                           docMeta (search title/summary), contentVersion. Mirrored by scripts/sync-agent-skills.mjs.
@@ -239,7 +237,7 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   skill-scan.ts           Pure: scanSkillFiles (deterministic security rules), sortSkillFindings.
   skill-runtime.ts        Pure: skillsPromptBlock (always vs on demand), rankSkillFiles + formatSearchResults, pageSkillFile.
   skill-install.ts        inspectSkillUpload (rules → AI review, sealed token) / installSkillUpload, setAgentSkill,
-                          setSkillAssignments, deleteUploadedSkill; every change rescans the affected agents' trust.
+                          setSkillAssignments, deleteUploadedSkill; every change is logged on the affected agents.
   memory-config.ts        The Brain's vocabulary, pure and client-safe (docs/brain-plan.md): modes, types, limits, MemoryNote,
                           parseNoteFile / serializeNote / validateNote, visibleNotes (THE rule for which notes an agent
                           may see), globMatches + rankNotes (lexical, path boost), buildMemoryBlock / memoryPromptBlock
@@ -319,7 +317,7 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   memory-proposals-store.ts Server: listProposals, accept / edit / reject, openMemoryPullRequest,
                           refreshMemoryPullRequests. Tested.
   agent-ai.ts             Config AI (OpenAI if configured, else Anthropic, else OpenRouter): generateAgentConfig() (repo-aware, sandbox-aware instructions),
-                          scanAgentWithAI(), reviewSkillWithAI() (upload review + type/load/roles), structuredReply (one
+                          reviewSkillWithAI() (upload review + type/load/roles), structuredReply (one
                           strict-schema call on a tier; also the librarian's), isConfigAIAvailable().
   openai.ts               OpenAI client (null without a key), responseCostMicros().
   anthropic.ts            Anthropic client (null without a key), messageCostMicros(), toClaudeSchema().
@@ -328,7 +326,7 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   agents.ts               Agents persistence: ensureDefaultAgents(), getAgentTeam(), getAccountSpend() (Settings: month spend
                           across the owner's workspaces), getTeamOverview() (read-only: members +
                           runs in flight for the live process and the Overview),
-                          updateAgentConfig(), refreshRuleTrust(), saveTrustScan(),
+                          updateAgentConfig(),
                           checkAgentCanRun(), logAgentActivity(), stage activity rows, agentMaxTurns(); getAgent(),
                           RUN_AGENT_ID (the analyst), taskKeyPrefix().
   agent-run-config.ts     Pipeline vocabulary shared by server + client: RUN_STAGES + PHASE_META (phases: agents + column),
@@ -344,8 +342,8 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           getEndedStages / getWorkingAgents (who works now, two in review), placeTask (moves +
                           assigns a card for the pipeline), releaseTask, replaceWaitingRuns (rerun), findAutoPickupCandidates;
                           agent log: saveRunSteps, saveStageEnd, getTaskRunLog.
-  agent-pipeline.ts       Stage work: prompts (+ skills block), beginStage / runStageTurn (pause, budget, permissions and
-                          skills read every turn),
+  agent-pipeline.ts       Stage work: prompts (+ skills block), beginStage / runStageTurn (pause, budget and skills read
+                          every turn),
                           branch, PR, review/security/approval/test recording (+ deterministic pre-checks and risk
                           floor), needs-info + answerAnalyst
                           (earlier questions and answers go into later runs' prompts), readyToMerge,
@@ -365,7 +363,8 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   agent-request-params.ts Pure: request knobs per model and stage (modelKnobs: the catalog's efforts and verbosity,
                           MODEL_EFFORTS overrides; STAGE_EFFORT, openAIRequestParams, claudeEffort, openRouterRequestParams):
                           only parameters a model is known to accept.
-  agent-tools.ts          Agent tools on the GitHub API, filtered by stage + permissions; search_skill / read_skill when the
+  agent-tools.ts          Agent tools on the GitHub API, chosen by the stage and the environment (toolsFor,
+                          dependenciesAllowed: the Developer with the sandbox on); search_skill / read_skill when the
                           agent has skills; list_references / read_reference when the card has references; the
                           Developer's merge tools (branch-merge.ts);
                           toolStep() (a call → agent log step; never stores file contents).
@@ -723,22 +722,18 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   tints). The Overview's upcoming tasks use the same `PriorityBadge`. Never redefine these maps locally.
 - **Base UI Select:** pass `items` to `<Select>` so `<SelectValue />` shows labels, and size triggers with
   `data-[size=default]:h-10` (a plain `h-10` loses to the primitive's attribute selector).
-- **AI Team** (`/dashboard/[id]/ai-team`): header → 3 `StatTile`s (Active agents, Trust Score, Monthly spending) →
+- **AI Team** (`/dashboard/[id]/ai-team`): header → 2 `StatTile`s (Active agents, Monthly spending) →
   6 `AgentCard`s (`sm:grid-cols-2 xl:grid-cols-3`) → `LiveProcess`; cards and live process share one `LiveTeamProvider`.
   Agents are rows in `agents`, one per role key (analyst, developer, reviewer, security, lead, tester), created on first
   use by `ensureDefaultAgents` (Run and the page both call it; it adds new roles to existing workspaces). Identity (name,
   role, tone, face) is fixed per key in `AGENT_ROLES` and `public/agents/<key>.webp`; users configure description,
-  instructions, model, permissions, budget, skills and active/paused. Rules:
+  instructions, model, budget, max turns, skills and active/paused. What an agent can do comes from its stage, not
+  from a per-agent setting (see "Tools come from the stage" below). Rules:
   - **Faces**: every agent shows through `AgentPortrait` (sizes xs–lg, status dot, `working` ring) or `AgentAvatar`
     (small, labeled), both on `AgentFace`: a plain `<img>` with the tinted initial as fallback. `alt` is empty when the
     name is shown next to it. A new role needs its `public/agents/<key>.webp` and a tone (tokens only: `AGENT_TONE_CLASS`).
   - **Spend** lives in `agent_activity.cost_micros` (micro-dollars). Monthly = calendar month in **UTC**; format
     reset dates in UTC. Every model call logs its real cost (`responseCostMicros` / `messageCostMicros`) even if the result isn't saved.
-  - **Trust score** (`lib/agent-trust.ts`): inherent risk per permission + penalties for failed checks (incl. one check
-    per enabled uploaded skill, failed at its worst scan finding). Saving a change to instructions, permissions or
-    budget, or switching a skill (`refreshRuleTrust`), re-runs the rule scan, so the stored score always matches the
-    saved config.
-    **Scan again** scores the saved config (disabled while the dialog is dirty) and adds an AI review when a provider is configured.
   - **Run** refuses when the analyst is paused or over budget (`checkAgentCanRun`) and logs `task_assigned`.
     attacker-written.
   - **Max turns** (`agents.max_turns`, null = role default from `AGENT_ROLES`) caps model turns per pipeline stage.
@@ -796,7 +791,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     `previous_response_id`. Request knobs (`reasoning.effort`, `text.verbosity`, Claude's `output_config.effort`) come
     only from `lib/agent-request-params.ts`, per model: never send OpenRouter a parameter its `/models` doesn't list
     (`require_parameters` would leave no host); an OpenAI 400 on an optional knob retries the turn without it.
-  - **Sandbox** (`lib/sandbox/`, [`docs/sandbox.md`](docs/sandbox.md)): with Settings → Sandbox on and `tests.run`, the
+  - **Sandbox** (`lib/sandbox/`, [`docs/sandbox.md`](docs/sandbox.md)): with Settings → Sandbox on, the
     Developer and the Tester get `run_tests` / `run_build` / `run_command` on the branch's latest commit. The repository
     goes in as a tarball (never a token); install has network, the command never does; one volume per run, removed in
     `finishRun`. The install step (and a preview's) runs on `techteam-sandbox` (`SANDBOX_NETWORK`, icc off, a fixed
@@ -810,8 +805,8 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     the socket, host mounts, host network, added capabilities and devices. The sandbox's availability is async
     (`getSandboxStatus`): never assume it. Log the command and the outcome line only (`toolStep`), never the output. The stage protocol says
     "you can't run code" only to agents without the tools.
-  - **Adding a package** (`add_dependency`, [`docs/sandbox.md`](docs/sandbox.md#adding-a-package)): development stage,
-    `code.write` + `deps.manage`, sandbox on (not `tests.run`: it runs no code). Validated name/version
+  - **Adding a package** (`add_dependency`, [`docs/sandbox.md`](docs/sandbox.md#adding-a-package)): development stage
+    with the sandbox on (`dependenciesAllowed`). Validated name/version
     (`parseDependencyArgs`), npm only (`dependencyPlan`), `npm install --package-lock-only --ignore-scripts` in the
     prepare container on its own volume (`addPackageInSandbox`), files read back without network, one commit through
     `commitFiles` (Git Data API, fast-forward only). Never let an agent edit a lockfile by hand to add a package. The
@@ -822,7 +817,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     A preview never fails the run; it logs one `preview` row. Stopped on merge/close (`completeMerge`,
     `closeWithoutMerge`), cancel or replace, and after 2 h (`preview-sweep`). Container, network and volume are all
     `previewTarget(runId).container`; the network is `--internal`.
-  - **Browser** (`browse_preview`): offered in `PREVIEW_STAGES` (testing) with `tests.run` and previews on. One
+  - **Browser** (`browse_preview`): offered in `PREVIEW_STAGES` (testing) with previews on. One
     container per call on the preview's network (`--add-host`: Docker's DNS doesn't work under gVisor). Viewports
     desktop / tablet / mobile, `color_scheme` light / dark. The agent log keeps the path and the first line
     (`browseReport`, never page text) plus the screenshot key; the client only gets `RunLogStep.screenshot: boolean`.
@@ -841,15 +836,19 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     `referenceModelProblem`; pickup then takes the next card without them, `nextPickupTask`); models are never
     switched for the user. With a browser and images or links, the Tester's protocol compares the preview with them
     (closest viewport, light and dark; a clear mismatch is a test fail).
-  - **Permissions are enforced as tools** (`toolsFor` in `lib/agent-tools.ts`). Adding a capability = a tool gated by a
-    permission there, not a prompt instruction. ("Skills" are knowledge, not capabilities: see Agent skills below.) Agents never write `.github/workflows/`, `.env*` (except `.env.example`) or
-    `.git/`, `.techteam/` (the Brain's notes); manifests need `deps.manage` (adding a package: `add_dependency`). The rules live in `lib/repo-paths.ts`
+  - **Tools come from the stage** (`toolsFor` in `lib/agent-tools.ts`): there are no per-agent permissions. Every stage
+    reads the repository; the Developer writes and merges on its branch; Review, Security, Approval and Testing get the
+    diff and the checks; the environment adds the rest (sandbox, previews, references, notes, skills). Adding a
+    capability = a tool given to a stage there, not a prompt instruction. ("Skills" are knowledge, not capabilities: see
+    Agent skills below.) The limits are the environment's: agents never write `.github/workflows/`, `.env*` (except
+    `.env.example`) or `.git/`, `.techteam/` (the Brain's notes); manifests change only where `dependenciesAllowed` (the
+    Developer with the sandbox on, which also gives it `add_dependency`). The rules live in `lib/repo-paths.ts`
     and apply to merge resolutions too. Tool output is untrusted data — the stage protocol in `systemPrompt` says so.
-  - **Merging the default branch** (`lib/branch-merge.ts`, Developer with `code.write` on its branch): `merge_default_branch`
+  - **Merging the default branch** (`lib/branch-merge.ts`, the Developer on its branch): `merge_default_branch`
     tries GitHub's merge API (`POST /merges`: a real merge commit); on a conflict it plans the merge from the merge base's,
     the branch's and the default branch's trees (`planMerge`), merges overlapping-but-compatible files line by line
     (`mergeText`), takes the default branch's lockfiles, and refuses (nothing changed, the owner merges) protected
-    paths, links/submodules, binary or > 200 KB files, manifests without `deps.manage` and more than 20 conflicts. The
+    paths, links/submodules, binary or > 200 KB files, manifests without the sandbox (`dependenciesAllowed`) and more than 20 conflicts. The
     rest wait in `agent_runs.pending_merge` (shas only; resolutions are blobs in the repository): `read_conflict` shows a
     file with markers (recomputed, never stored), `resolve_conflict` refuses leftover markers and stores a blob,
     `finish_merge` commits the default branch's tree + the branch's own changes + the resolutions with parents [branch
@@ -866,7 +865,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     **tier** (`defaults.tier`: balanced, the Tester fast), resolved per company by `roleDefaultModel` (`pickInTier`: the
     tier's cheapest current model; on OpenRouter DeepSeek's first). `agents.provider_models`
     remembers each agent's model per company for out-of-credit moves (`moveAgentsToProvider`). Config AI (drafting,
-    trust reviews) runs on OpenAI, else Anthropic, else OpenRouter (`configAI`), on the Analyst's default model there.
+    skill reviews) runs on OpenAI, else Anthropic, else OpenRouter (`configAI`), on the Analyst's default model there.
     Run refuses up front when any agent's model has no key (`pipelineModelProblem`).
   - **Routes: the owner's plan through a local CLI** ([`docs/cli-agents.md`](docs/cli-agents.md)): only when TechTeam
     runs locally (`cliAgentsAvailable`); a deploy never shows, detects or spawns a CLI. `resolveRoute` picks each stage's
@@ -917,8 +916,8 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   - Merge mode and pickup mode come from `workspaces.agent_merge_mode` (`MERGE_MODES`: manual, auto_low_risk, auto)
     / `agent_auto_pickup` (Settings → `#agents`); `mergeDecision(mode, risk)` decides (the old
     `agent_auto_merge` column was dropped in migration 0007). `mergeAgentPullRequest` is the only merge path (auto and manual): mergeable
-    + CI green, otherwise the Tester files one follow-up card per PR (`createAgentTask`, plus a GitHub issue with
-    `issues.create`).
+    + CI green, otherwise the Tester files one follow-up card per PR (`createAgentTask`, on the board only: no GitHub
+    issue).
   - **Agent log**: every turn's tool calls go to `agent_run_steps` (`saveRunSteps`) and every stage's end too
     (`saveStageEnd`: result, or the stop reason via `stopRun`). Positions are fixed (stage, round, turn, seq), so retries
     rewrite instead of duplicating. Never log tool *content* (file reads, diffs): only targets and short confirmations
@@ -938,9 +937,9 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   - The pipeline moves cards with `placeTask` (top of the column, bottom for Done). It owns column + assignee while a
     run is active; users can still drag, and the next stage moves the card again.
 - **Agent skills** (`/dashboard/[id]/settings/skills`, AI Team → Configure → Skills): knowledge packs in the Agent Skills format
-  (SKILL.md frontmatter `name` + `description`, markdown body, optional reference `.md`). Not permissions. Rules:
+  (SKILL.md frontmatter `name` + `description`, markdown body, optional reference `.md`). Not capabilities. Rules:
   - **Never executed.** Agents only search and read them (`search_skill`, `read_skill`, read-only, any stage, only the
-    agent's enabled skills, validated paths). A skill can never add a tool or a permission. Only `.md`/`.txt` are kept.
+    agent's enabled skills, validated paths). A skill can never add a tool. Only `.md`/`.txt` are kept.
   - **Untrusted-content protocol**: the operating protocol overrides skills; `skillsPromptBlock` frames them as
     reference material and maps "run this CLI" to the two tools. Log skill calls by target only (`toolStep`).
   - **Built-ins are vendored by pull request**: edit `agent-skills/sources.json` (pinned commit SHA, license, type, load,
@@ -953,17 +952,17 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     ≤ 8 KB. Inspect → confirm → install: rules first (critical blocks before any model call), then one AI review
     (`reviewSkillWithAI`, cost logged on the Security agent as a scan), a sealed token carries the version and AI
     findings to the install, which re-reads the file and re-runs the rules.
-  - **Classification** from frontmatter `metadata` (`techteam-type`, `techteam-load`, `techteam-roles`,
-    `techteam-requires`), else the AI review's proposal; the user confirms.
+  - **Classification** from frontmatter `metadata` (`techteam-type`, `techteam-load`, `techteam-roles`;
+    `techteam-requires` is ignored), else the AI review's proposal; the user confirms.
   - **Assignments**: `agent_skill_assignments.enabled`; switching off keeps the row so `ensureBuiltinSkills` never
-    re-enables it. Every change logs on the agent and rescans its trust (`skill-install.ts`). Built-ins can't be
-    deleted. `agents.skills` is the **permissions** column (`permissions` in Drizzle): don't rename it while the dev
+    re-enables it. Every change logs on the agent (`skill-install.ts`). Built-ins can't be deleted. `agents.skills`
+    is the old **permissions** column (`permissions` in Drizzle), unused now: don't rename or drop it while the dev
     database is shared with older branches.
 - **Brain** (`/dashboard/[id]/brain`, [`docs/brain-plan.md`](docs/brain-plan.md); parts A to C): notes agents read before they work, like
   skills **reference data, never executed and never instructions**, the signals it learns from and the librarian's proposals. Rules:
   - **Notes are untrusted text.** Every note (a repository file in mode `repo`, a row otherwise) goes through `parseNoteFile` /
     `validateNote` and `scanMemoryNote` on save **and at load time**; a critical finding or an invalid file is skipped and
-    counted, never an error for a run. A note can never add a tool or a permission, and the operating protocol says so.
+    counted, never an error for a run. A note can never add a tool, and the operating protocol says so.
   - **Isolation lives in `visibleNotes`** (`lib/memory-config.ts`): a workspace's agents see that workspace's project notes and
     its owner's global notes, nothing else. Every read path (loader, prompt block, `search_memory`, `read_memory`) goes
     through it; never query `memory_notes` for an agent any other way. Server actions touch a row only in the owner's place.

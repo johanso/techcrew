@@ -1,6 +1,6 @@
 # Agent sandbox
 
-Agents with the **Run tests in a sandbox** permission (`tests.run`; on for the Developer and the Tester by default) can
+With the sandbox on, the Developer and the Tester (their stages; there are no per-agent permissions) can
 run the repository's code: install its dependencies, run its tests and build, or one command. They run in throwaway
 Docker containers, either on **this computer's own Docker** (local mode, v0.10) or on a prepared **remote host** under
 [gVisor](https://gvisor.dev) (remote mode, a VPS in practice). Introduced in v0.5,
@@ -100,18 +100,18 @@ Agent turn ─▶ run_tests / run_build / run_command          (lib/agent-tools.
 
 | Tool | When | Runs |
 | --- | --- | --- |
-| `run_tests` | Development and testing, with `tests.run`, when a test command is saved | The test command |
+| `run_tests` | Development and testing, when a test command is saved | The test command |
 | `run_build` | Same, when a build command is saved | The build command |
 | `run_command` | Same | One line the agent writes (≤ 300 characters), e.g. one test file or the type checker |
 
-| `add_dependency` | Development, with `code.write` and `deps.manage` (not `tests.run`: it runs no code) | `npm install --package-lock-only --ignore-scripts` for one package, then a commit of package.json and the lockfile |
+| `add_dependency` | Development (it runs no code; the sandbox on is what allows dependency changes, manifests included) | `npm install --package-lock-only --ignore-scripts` for one package, then a commit of package.json and the lockfile |
 
 The first three run on the working branch's latest commit. The stage protocol changes with them: the Developer is told to
 run the tests and the build and fix what it broke before `submit_work`; the Tester runs them itself and fails the card
 when they fail. Reviewers, Security and the Lead never get them.
 
 **Draft with AI** follows the same conditions: it writes instructions that run the tests and the build only for the
-Developer or the Tester with `tests.run` while the sandbox is on, and says "can't run code" otherwise.
+Developer or the Tester while the sandbox is on, and says "can't run code" otherwise.
 
 The agent log records each call as the command plus its first line ("Passed: npm test (exit 0, 3.1 s)"), never the
 output: it's the repository's. Failed and timed-out runs show as failures.
@@ -225,7 +225,7 @@ CI gate passed ─▶ preview-<round>-start (Inngest step, beside the reviews)  
 
 ## The Tester's browser
 
-With previews on, the Tester (`testing` stage, `tests.run`) gets `browse_preview` (`lib/sandbox/browser.ts`, pure
+With previews on, the Tester (`testing` stage) gets `browse_preview` (`lib/sandbox/browser.ts`, pure
 parts in `browser-config.ts`). One call = one throwaway browser container:
 
 ```

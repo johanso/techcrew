@@ -3,7 +3,6 @@ import "server-only";
 import { eq } from "drizzle-orm";
 
 import { agentRuns, db } from "@/db";
-import type { PermissionId } from "@/lib/agent-config";
 import { conflictMarkerLines, mergeText } from "@/lib/diff3";
 import {
   GithubError,
@@ -56,8 +55,10 @@ export type MergeContext = {
   defaultBranch: string;
   branch: string | null;
   runId: number;
-  permissions: PermissionId[];
-  /** add_dependency is offered too: the lockfile note says to re-add packages with it. */
+  /**
+   * The stage may change dependencies (the Developer with the sandbox on): add_dependency is offered, so the lockfile
+   * note says to re-add packages with it, and manifest conflicts go to the agent instead of being refused.
+   */
   canAddDependency: boolean;
 };
 
@@ -174,7 +175,7 @@ async function planConflictedMerge(ctx: MergeContext & { branch: string }, ours:
   const lockfiles: string[] = [];
   const forAgent: (typeof plan.conflicts[number] & { kind: PendingConflict["kind"] })[] = [];
   for (const conflict of plan.conflicts) {
-    const route = routeConflict(conflict, ctx.permissions);
+    const route = routeConflict(conflict, ctx.canAddDependency);
     if (route.route === "refused") reasons.push(route.reason);
     else if (route.route === "lockfile") lockfiles.push(conflict.path);
     else forAgent.push({ ...conflict, kind: route.kind });
@@ -305,7 +306,7 @@ export async function resolveConflict(ctx: MergeContext, args: Record<string, un
   const found = await requirePending(ctx, parsed.path);
   if (!found.ok) return found.error;
   const { pending, conflict } = found;
-  const refused = pathWriteRefusal(conflict.path, ctx.permissions);
+  const refused = pathWriteRefusal(conflict.path, ctx.canAddDependency);
   if (refused) return refused;
 
   let note = "";

@@ -96,7 +96,7 @@ describe("the path guard", () => {
   });
 
   it("leaves the folder closed to the agents' own write tools", () => {
-    expect(pathWriteRefusal(CORE_FILE, ["code.write", "deps.manage"])).toContain("protected");
+    expect(pathWriteRefusal(CORE_FILE, true)).toContain("protected");
   });
 
   it("names branches by date and recognizes only its own", () => {

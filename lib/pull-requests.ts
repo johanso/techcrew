@@ -7,7 +7,7 @@ import { RISK_LEVELS, isActiveRun, type RiskLevel, type RunStatus } from "@/lib/
 import { createRun, finishRun, placeTask, replaceWaitingRuns, runningPreviewUrl } from "@/lib/agent-runs";
 import { getAgentRow, logAgentActivity, taskKeyPrefix } from "@/lib/agents";
 import { createAgentTask } from "@/lib/board";
-import { GithubError, createIssue, getCommitChecks, getGithubToken, getPullRequest, mergePullRequest } from "@/lib/github";
+import { GithubError, getCommitChecks, getGithubToken, getPullRequest, mergePullRequest } from "@/lib/github";
 import { requestLearning } from "@/lib/librarian-request";
 import { collectsSignals } from "@/lib/memory-signals";
 import { askWhyRejected } from "@/lib/memory-signals-store";
@@ -128,8 +128,8 @@ async function closeWithoutMerge(pr: PullRequestRow) {
 }
 
 /**
- * The merge can't happen: the tester files a follow-up card in Todo (a GitHub issue too, with the
- * "File issues" permission) so the problem gets picked up like any other task. One follow-up per pull request.
+ * The merge can't happen: the tester files a follow-up card in Todo (on the board only, no GitHub issue) so the
+ * problem gets picked up like any other task. One follow-up per pull request.
  */
 async function blockMerge(workspace: PrWorkspace, pr: PullRequestRow, reason: string, details = ""): Promise<MergeOutcome> {
   const prefix = taskKeyPrefix(workspace.name);
@@ -153,19 +153,7 @@ async function blockMerge(workspace: PrWorkspace, pr: PullRequestRow, reason: st
       .join("\n\n");
 
     const tester = await getAgentRow(workspace.id, "tester");
-    let github: Parameters<typeof createAgentTask>[1]["github"] = null;
-    if (tester?.permissions.includes("issues.create")) {
-      const token = await getGithubToken(workspace.ownerId).catch(() => null);
-      if (token) {
-        github = await createIssue(token, workspace.githubRepoFullName, { title, body: `${description}\n\n_Filed by the TechTeam Tester agent._`, labels: ["bug"] }).catch(
-          (error) => {
-            console.warn("[pull-requests] follow-up issue not created on GitHub", error);
-            return null;
-          }
-        );
-      }
-    }
-    const created = await createAgentTask(workspace, { type: "bug", title, description, priority: "high", labels: ["bug", "merge"], github });
+    const created = await createAgentTask(workspace, { type: "bug", title, description, priority: "high", labels: ["bug", "merge"] });
     followUpKey = `${prefix}-${created.number}`;
     await db.update(pullRequests).set({ followUpTaskId: created.id }).where(eq(pullRequests.id, pr.id));
     if (tester) {
@@ -173,7 +161,7 @@ async function blockMerge(workspace: PrWorkspace, pr: PullRequestRow, reason: st
         workspaceId: workspace.id,
         agentId: tester.id,
         kind: "issue_filed",
-        title: `Filed ${followUpKey}${github ? ` (issue #${github.number})` : ""}`,
+        title: `Filed ${followUpKey}`,
         detail: reason,
         taskId: created.id,
       });

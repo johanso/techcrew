@@ -2,22 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 
-import { PROVIDERS, isAgentKey, isPermissionId, type AgentKey } from "@/lib/agent-config";
-import { configAIErrorMessage, generateAgentConfig, getWorkspaceConfigAI, scanAgentWithAI } from "@/lib/agent-ai";
-import { getTrustSkills } from "@/lib/agent-skills";
+import { PROVIDERS, isAgentKey, type AgentKey } from "@/lib/agent-config";
+import { configAIErrorMessage, generateAgentConfig, getWorkspaceConfigAI } from "@/lib/agent-ai";
 import { modelOnPlanHere } from "@/lib/agent-pipeline";
 import { getAIKeys, keyStatus } from "@/lib/ai-keys";
 import { getModelCatalog } from "@/lib/model-catalog";
 import { findModel, modelProvider } from "@/lib/model-catalog-config";
-import { scanAgentRules, type TrustReport } from "@/lib/agent-trust";
-import {
-  getAgentRow,
-  logAgentActivity,
-  parseAgentConfigInput,
-  saveTrustScan,
-  updateAgentConfig,
-  type AgentConfigField,
-} from "@/lib/agents";
+import { getAgentRow, logAgentActivity, parseAgentConfigInput, updateAgentConfig, type AgentConfigField } from "@/lib/agents";
 import { requireUser } from "@/lib/current-user";
 import { setAgentSkill } from "@/lib/skill-install";
 import { getOwnedWorkspace } from "@/lib/workspaces";
@@ -70,56 +61,12 @@ export async function saveAgentAction(workspaceId: number, key: string, raw: unk
   return { ok: true };
 }
 
-export type ScanAgentResult = { ok: true; report: TrustReport; notice?: string } | Failure;
-
-/**
- * Scan again: re-scores the saved configuration. Adds an AI review when the workspace has a provider key; if that fails the rule scan still
- * runs, so the user always gets a fresh score.
- */
-export async function scanAgentAction(workspaceId: number, key: string): Promise<ScanAgentResult> {
-  const auth = await authorize(workspaceId, key);
-  if (!auth) return { ok: false, error: "Agent not found." };
-  const { agent } = auth;
-  const input = {
-    key: auth.key,
-    description: agent.description,
-    instructions: agent.instructions,
-    permissions: agent.permissions.filter(isPermissionId),
-    skills: await getTrustSkills(agent.id),
-    monthlyBudgetCents: agent.monthlyBudgetCents,
-  };
-
-  let report: TrustReport;
-  let costMicros = 0;
-  let notice: string | undefined;
-  const ai = await getWorkspaceConfigAI(auth.workspace);
-  if (ai) {
-    try {
-      ({ report, costMicros } = await scanAgentWithAI({ ...input, ai }));
-    } catch (error) {
-      notice = `${configAIErrorMessage(ai, error)} Showing the rule-based scan.`;
-      report = scanAgentRules(input);
-    }
-  } else {
-    report = scanAgentRules(input);
-  }
-
-  try {
-    await saveTrustScan(agent, report, costMicros);
-  } catch (error) {
-    console.error("[ai-team] scan save failed", error);
-    return { ok: false, error: "We couldn't save the scan. Please try again." };
-  }
-  refresh(workspaceId);
-  return { ok: true, report, notice };
-}
-
 export type GenerateAgentResult =
   | { ok: true; description: string; instructions: string; costMicros: number; repoAware: boolean }
   | Failure;
 
 /**
- * Drafts a description and instructions with AI for the dialog's current permissions and budget. Nothing is saved
+ * Drafts a description and instructions with AI for the agent's stage and the dialog's budget. Nothing is saved
  * until the user saves the dialog, but the model cost is logged right away (it was spent).
  */
 export async function generateAgentAction(workspaceId: number, key: string, raw: unknown): Promise<GenerateAgentResult> {
@@ -129,17 +76,14 @@ export async function generateAgentAction(workspaceId: number, key: string, raw:
   if (!ai) return { ok: false, error: "Add an OpenAI, Anthropic or OpenRouter API key in Settings → AI providers to generate with AI." };
 
   const input = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  const permissions = Array.isArray(input.permissions) ? [...new Set(input.permissions.filter(isPermissionId))] : [];
   const budgetUsd = typeof input.monthlyBudgetUsd === "number" && Number.isFinite(input.monthlyBudgetUsd) ? input.monthlyBudgetUsd : 0;
   const focus = typeof input.focus === "string" ? input.focus.trim().slice(0, 300) : "";
-  if (!permissions.length) return { ok: false, error: "Grant at least one permission first, so the instructions match what the agent can do." };
 
   try {
     const result = await generateAgentConfig({
       ai,
       key: auth.key,
       workspace: auth.workspace,
-      permissions,
       monthlyBudgetCents: Math.round(Math.max(0, budgetUsd) * 100) || auth.agent.monthlyBudgetCents,
       focus,
     });
@@ -160,7 +104,7 @@ export async function generateAgentAction(workspaceId: number, key: string, raw:
 
 /**
  * Configure → Skills: switches one library skill on or off for this agent. Saves at once (like the auto-failover
- * toggle), re-runs the rule-based trust scan and logs it in the agent's activity.
+ * toggle) and logs it in the agent's activity.
  */
 export async function setAgentSkillAction(workspaceId: number, key: string, skillId: unknown, enabled: unknown): Promise<{ ok: true } | Failure> {
   const auth = await authorize(workspaceId, key);

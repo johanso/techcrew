@@ -1,10 +1,10 @@
-import { AGENT_KEYS, isAgentKey, isPermissionId, type AgentKey, type PermissionId } from "@/lib/agent-config";
+import { AGENT_KEYS, isAgentKey, type AgentKey } from "@/lib/agent-config";
 
 /**
  * Agent skills vocabulary shared by server and client. A skill is a knowledge pack in the Agent Skills format (a
  * folder with SKILL.md plus optional reference .md files) that agents read while they work. Skills are never
- * executed: agents only search and read them (search_skill, read_skill). Not to be confused with permissions
- * (PERMISSIONS in lib/agent-config.ts), which decide what an agent may do. No React, no DB: safe to import anywhere.
+ * executed: agents only search and read them (search_skill, read_skill); a skill never adds a tool (the stage decides
+ * those, lib/agent-tools.ts). No React, no DB: safe to import anywhere.
  */
 
 /** technical: how to use a technology well. practice: how to do a kind of work well. */
@@ -65,13 +65,12 @@ export const SKILL_TEXT_EXTENSIONS = [".md", ".txt"] as const;
  *     techteam-type: practice            # technical | practice
  *     techteam-load: always              # always | on_demand
  *     techteam-roles: tester, reviewer   # agents it fits (analyst, developer, reviewer, security, lead, tester)
- *     techteam-requires: tests.write     # permissions the skill assumes (a warning when the agent lacks one)
+ * (`techteam-requires`, the permissions a skill assumed, is ignored since agents have no permissions.)
  */
 export const SKILL_METADATA_KEYS = {
   type: "techteam-type",
   load: "techteam-load",
   roles: "techteam-roles",
-  requires: "techteam-requires",
 } as const;
 
 // ── Scan ───────────────────────────────────────────────────────────────────────
@@ -90,7 +89,7 @@ export type SkillScanFinding = {
 
 /**
  * The security scan stored on agent_skills.scan. blocked: a critical finding, never installed (only ever returned
- * to the uploader). warned: installed, findings shown and counted in the agents' trust scans. passed: nothing found.
+ * to the uploader). warned: installed, findings shown on the skill. passed: nothing found.
  */
 export type SkillScan = {
   status: "passed" | "warned" | "blocked";
@@ -120,7 +119,7 @@ const splitList = (value: unknown): string[] => {
     .filter(Boolean);
 };
 
-export type SkillClassification = { type: SkillType | null; load: SkillLoad | null; roles: AgentKey[] | null; requires: PermissionId[] };
+export type SkillClassification = { type: SkillType | null; load: SkillLoad | null; roles: AgentKey[] | null };
 
 /** TechTeam's keys from a skill's frontmatter `metadata` (null where absent or invalid: the AI or the user decides). */
 export function skillMetadata(metadata: unknown): SkillClassification {
@@ -133,7 +132,6 @@ export function skillMetadata(metadata: unknown): SkillClassification {
     type: isSkillType(type) ? type : null,
     load: isSkillLoad(load) ? load : null,
     roles,
-    requires: [...new Set(splitList(map[SKILL_METADATA_KEYS.requires]).filter(isPermissionId))],
   };
 }
 
@@ -166,7 +164,6 @@ export type SkillView = {
   totalBytes: number;
   scan: SkillScan | null;
   roles: AgentKey[];
-  requires: PermissionId[];
   /** Agents that have it switched on. */
   enabledFor: AgentKey[];
   updatedAt: string;

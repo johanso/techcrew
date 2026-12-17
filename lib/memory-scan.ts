@@ -127,7 +127,7 @@ const RULES: Rule[] = [
     id: "permission-change",
     severity: "critical",
     title: "Asks for permissions or tools",
-    detail: "The note tells the agent to grant itself permissions, tools or access, or to change the operating protocol. Only the owner configures that, in AI Team.",
+    detail: "The note tells the agent to grant itself permissions, tools or access, or to change the operating protocol. Only the owner configures that.",
     find: (line) => {
       const indexes = [at(PERMISSION_GRANT)(line), at(PROTOCOL_CHANGE)(line), at(SKIP_REVIEW)(line)].filter((i) => i >= 0);
       return indexes.length ? Math.min(...indexes) : -1;

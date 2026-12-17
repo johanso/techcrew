@@ -289,26 +289,10 @@ export async function getBoardCard(workspace: BoardWorkspace, taskId: number) {
   return toBoardCard(row, workspace, runs.get(taskId) ?? null, references.get(taskId) ?? 0, rejections.get(taskId) ?? null);
 }
 
-/**
- * A card the agents file themselves (e.g. the tester after a failed merge), on top of Todo. When it mirrors a
- * GitHub issue the agent just opened, the issue fields are set so the next sync recognizes it instead of importing it.
- */
-export async function createAgentTask(
-  workspace: BoardWorkspace,
-  input: Pick<BoardCardInput, "type" | "title" | "description" | "priority" | "labels"> & {
-    github: { id: number; number: number; url: string; updatedAt: string } | null;
-  }
-) {
+/** A card the agents file themselves (e.g. the tester after a failed merge), on top of Todo, on the board only. */
+export async function createAgentTask(workspace: BoardWorkspace, input: Pick<BoardCardInput, "type" | "title" | "description" | "priority" | "labels">) {
   return db.transaction(async (tx) => {
     await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspace.id)).for("update");
-    if (input.github) {
-      // A sync may have imported the issue between its creation and this insert.
-      const [synced] = await tx
-        .select({ id: tasks.id, number: tasks.number })
-        .from(tasks)
-        .where(and(eq(tasks.workspaceId, workspace.id), eq(tasks.githubIssueId, input.github.id)));
-      if (synced) return synced;
-    }
     const [{ lastNumber }] = await tx.select({ lastNumber: max(tasks.number) }).from(tasks).where(eq(tasks.workspaceId, workspace.id));
     const [{ top }] = await tx
       .select({ top: min(tasks.position) })
@@ -326,15 +310,6 @@ export async function createAgentTask(
         labels: cleanLabels(input.labels),
         status: "todo",
         position: (top ?? 1) - 1,
-        ...(input.github
-          ? {
-              githubIssueId: input.github.id,
-              githubIssueNumber: input.github.number,
-              githubIssueUrl: input.github.url,
-              githubIssueState: "open",
-              githubUpdatedAt: new Date(input.github.updatedAt),
-            }
-          : {}),
       })
       .returning({ id: tasks.id, number: tasks.number });
     return created!;

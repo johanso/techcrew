@@ -1,6 +1,6 @@
-import { ActivityIcon, BlocksIcon, CircleAlertIcon, CpuIcon, KeyRoundIcon, LibraryBigIcon, ListTodoIcon, SlidersHorizontalIcon, TerminalIcon } from "lucide-react";
+import { ActivityIcon, CircleAlertIcon, CpuIcon, KeyRoundIcon, LibraryBigIcon, ListTodoIcon, SlidersHorizontalIcon, TerminalIcon } from "lucide-react";
 
-import { AgentPortrait, AgentStatusBadge, BudgetMeter, TrustChip } from "@/components/ai-team/agent-visuals";
+import { AgentPortrait, AgentStatusBadge, BudgetMeter } from "@/components/ai-team/agent-visuals";
 import { Button } from "@/components/ui/button";
 import type { AgentView, TeamMember } from "@/lib/agents";
 import { ROUTE_LABEL, type AgentRoute } from "@/lib/cli-agents-config";
@@ -88,20 +88,11 @@ export function AgentCard({
               </span>
             </li>
           )}
-          <li className="flex items-center gap-1.5" title="What the agent may do">
-            <BlocksIcon className="size-3.5" />
-            <span>
-              Permissions · <span className="font-medium text-foreground tabular-nums">{agent.permissions.length}</span>
-            </span>
-          </li>
           <li className="flex items-center gap-1.5" title="Knowledge the agent reads while it works">
             <LibraryBigIcon className="size-3.5" />
             <span>
               Skills · <span className="font-medium text-foreground tabular-nums">{agent.skillIds.length}</span>
             </span>
-          </li>
-          <li>
-            <TrustChip score={agent.trust?.score ?? null} />
           </li>
           {agent.openTasks > 0 && (
             <li className="flex items-center gap-1.5" title="Assigned cards not done yet">

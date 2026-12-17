@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { LibraryBigIcon, PlusIcon, SearchIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { LibraryBigIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 
 import { setAgentSkillAction } from "@/app/dashboard/[workspaceId]/ai-team/actions";
 import { SkillBadges } from "@/components/skills/skill-badges";
@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import { PERMISSION_BY_ID, type PermissionId } from "@/lib/agent-config";
 import type { SkillView } from "@/lib/agent-skills-config";
 import type { AgentView } from "@/lib/agents";
 
@@ -26,13 +25,10 @@ const ADD_RESULTS = 8;
 export function SkillsPanel({
   agent,
   skills,
-  permissions,
   workspaceId,
 }: {
   agent: AgentView;
   skills: SkillView[];
-  /** The dialog's draft permissions, so the "needs a permission" warning follows unsaved edits. */
-  permissions: PermissionId[];
   workspaceId: number;
 }) {
   const [on, setOn] = useState<number[]>(agent.skillIds);
@@ -86,7 +82,6 @@ export function SkillsPanel({
                 enabled={on.includes(skill.id)}
                 pending={pending.includes(skill.id)}
                 error={errors[skill.id] ?? null}
-                permissions={permissions}
                 onChange={(next) => void save(skill, next)}
               />
             ))}
@@ -196,7 +191,6 @@ function SkillToggle({
   enabled,
   pending,
   error,
-  permissions,
   onChange,
 }: {
   skill: SkillView;
@@ -204,11 +198,8 @@ function SkillToggle({
   enabled: boolean;
   pending: boolean;
   error: string | null;
-  permissions: PermissionId[];
   onChange: (next: boolean) => void;
 }) {
-  const missing = skill.requires.filter((p) => !permissions.includes(p));
-
   return (
     <li className="flex min-w-0 flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
       <div className="flex items-start gap-3">
@@ -227,15 +218,6 @@ function SkillToggle({
           className="mt-0.5"
         />
       </div>
-      {enabled && missing.length > 0 && (
-        <p className="flex items-start gap-1.5 text-xs">
-          <TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-warning" />
-          <span>
-            Assumes the {missing.map((p) => PERMISSION_BY_ID[p].name).join(", ")} permission{missing.length === 1 ? "" : "s"}, which the {agentName}{" "}
-            doesn&apos;t have.
-          </span>
-        </p>
-      )}
       {error && (
         <p className="text-xs text-destructive" role="alert">
           {error}

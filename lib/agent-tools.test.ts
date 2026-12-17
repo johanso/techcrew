@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { toolStep, toolsFor } from "@/lib/agent-tools";
+import { dependenciesAllowed, toolStep, toolsFor } from "@/lib/agent-tools";
 
 describe("toolStep (agent log)", () => {
   it("keeps the target and drops the content of reads", () => {
@@ -32,43 +32,48 @@ describe("toolStep (agent log)", () => {
 });
 
 describe("toolsFor", () => {
-  const names = (stage: Parameters<typeof toolsFor>[0]["stage"], permissions: Parameters<typeof toolsFor>[0]["permissions"]) =>
-    toolsFor({ stage, permissions, branch: "agent/acm-1-x" }).map((tool) => tool.name);
+  type Stage = Parameters<typeof toolsFor>[0]["stage"];
+  const READ = ["list_files", "read_file", "search_code"];
+  const WRITE = ["write_file", "replace_in_file", "delete_file", "merge_default_branch", "read_conflict", "resolve_conflict", "finish_merge"];
+  const JUDGE = ["get_diff", "get_checks"];
+  const names = (stage: Stage, branch: string | null = "agent/acm-1-x") => toolsFor({ stage, branch }).map((tool) => tool.name);
 
-  it("gives the security reviewer and the lead the diff and CI, never writes", () => {
-    for (const stage of ["security", "approval"] as const) {
-      expect(names(stage, ["repo.read", "ci.read", "code.write"])).toEqual(["list_files", "read_file", "search_code", "get_diff", "get_checks"]);
+  // The tools each default role had before permissions were removed (the stage now decides, not the agent).
+  it("gives each stage what its role had by default", () => {
+    expect(names("analysis")).toEqual(READ);
+    expect(names("development")).toEqual([...READ, ...WRITE]);
+    for (const stage of ["review", "security", "approval", "testing"] as const) expect(names(stage), stage).toEqual([...READ, ...JUDGE]);
+  });
+
+  it("never gives a stage that judges the work a write tool", () => {
+    for (const stage of ["analysis", "review", "security", "approval", "testing"] as const) {
+      for (const tool of WRITE) expect(names(stage), stage).not.toContain(tool);
     }
   });
 
-  it("writes only in development, with the permission", () => {
-    expect(names("development", ["repo.read", "code.write"])).toContain("write_file");
-    expect(names("development", ["repo.read"])).not.toContain("write_file");
-  });
-
-  it("has no diff before the branch exists", () => {
-    expect(toolsFor({ stage: "review", permissions: ["repo.read"], branch: null }).map((tool) => tool.name)).not.toContain("get_diff");
+  it("has no writes or diff before the branch exists", () => {
+    expect(names("development", null)).toEqual(READ);
+    expect(names("review", null)).toEqual(READ);
   });
 });
 
 describe("browse_preview", () => {
   const preview = { workspaceId: 1, runId: 9, vision: true };
-  const has = (stage: Parameters<typeof toolsFor>[0]["stage"], permissions: Parameters<typeof toolsFor>[0]["permissions"], pv: typeof preview | null = preview, branch: string | null = "agent/acm-1-x") =>
-    toolsFor({ stage, permissions, branch, preview: pv }).some((tool) => tool.name === "browse_preview");
+  const has = (stage: Parameters<typeof toolsFor>[0]["stage"], pv: typeof preview | null = preview, branch: string | null = "agent/acm-1-x") =>
+    toolsFor({ stage, branch, preview: pv }).some((tool) => tool.name === "browse_preview");
 
-  it("goes to the tester with the permission, when previews are on", () => {
-    expect(has("testing", ["repo.read", "tests.run"])).toBe(true);
-    expect(has("testing", ["repo.read"])).toBe(false);
-    expect(has("testing", ["repo.read", "tests.run"], null)).toBe(false);
-    expect(has("testing", ["repo.read", "tests.run"], preview, null)).toBe(false);
+  it("goes to the tester when previews are on", () => {
+    expect(has("testing")).toBe(true);
+    expect(has("testing", null)).toBe(false);
+    expect(has("testing", preview, null)).toBe(false);
   });
 
   it("isn't offered in any other stage", () => {
-    for (const stage of ["analysis", "development", "review", "security", "approval"] as const) expect(has(stage, ["repo.read", "tests.run", "code.write"])).toBe(false);
+    for (const stage of ["analysis", "development", "review", "security", "approval"] as const) expect(has(stage)).toBe(false);
   });
 
   it("has a strict schema every provider accepts", () => {
-    const tool = toolsFor({ stage: "testing", permissions: ["tests.run"], branch: "b", preview }).find((t) => t.name === "browse_preview")!;
+    const tool = toolsFor({ stage: "testing", branch: "b", preview }).find((t) => t.name === "browse_preview")!;
     expect(tool.strict).toBe(true);
     expect(tool.parameters).toMatchObject({ required: ["path", "viewport", "color_scheme", "steps"], additionalProperties: false });
     expect(JSON.stringify(tool.parameters)).toContain('"enum":["desktop","tablet","mobile"]');
@@ -90,37 +95,37 @@ describe("browse_preview", () => {
 
 describe("sandbox tools", () => {
   const sandbox = { runId: 1, allowScripts: false, commands: { install: "npm ci", test: "npm test", build: null, preview: null } };
-  const names = (stage: Parameters<typeof toolsFor>[0]["stage"], permissions: Parameters<typeof toolsFor>[0]["permissions"], sb: typeof sandbox | null = sandbox) =>
-    toolsFor({ stage, permissions, branch: "agent/acm-1-x", sandbox: sb }).map((tool) => tool.name);
+  const names = (stage: Parameters<typeof toolsFor>[0]["stage"], sb: typeof sandbox | null = sandbox) =>
+    toolsFor({ stage, branch: "agent/acm-1-x", sandbox: sb }).map((tool) => tool.name);
 
-  it("go to the developer and the tester with the permission, only for the commands the workspace has", () => {
+  it("go to the developer and the tester, only for the commands the workspace has", () => {
     for (const stage of ["development", "testing"] as const) {
-      expect(names(stage, ["repo.read", "tests.run"])).toEqual(expect.arrayContaining(["run_tests", "run_command"]));
-      expect(names(stage, ["repo.read", "tests.run"])).not.toContain("run_build");
+      expect(names(stage)).toEqual(expect.arrayContaining(["run_tests", "run_command"]));
+      expect(names(stage)).not.toContain("run_build");
     }
   });
 
-  it("need the permission, the sandbox and a stage that runs code", () => {
-    expect(names("development", ["repo.read"])).not.toContain("run_command");
-    expect(names("development", ["repo.read", "tests.run"], null)).not.toContain("run_command");
-    for (const stage of ["analysis", "review", "security", "approval"] as const) expect(names(stage, ["repo.read", "tests.run"])).not.toContain("run_command");
+  it("need the sandbox and a stage that runs code", () => {
+    expect(names("development", null)).not.toContain("run_command");
+    for (const stage of ["analysis", "review", "security", "approval"] as const) expect(names(stage)).not.toContain("run_command");
   });
 
-  it("add_dependency goes only to the developer, with code.write and deps.manage, while the sandbox is on", () => {
-    expect(names("development", ["repo.read", "code.write", "deps.manage"])).toContain("add_dependency");
-    // It runs no code, so tests.run isn't needed.
-    expect(names("development", ["code.write", "deps.manage"])).toContain("add_dependency");
-    expect(names("development", ["repo.read", "code.write", "tests.run"])).not.toContain("add_dependency");
-    expect(names("development", ["repo.read", "deps.manage", "tests.run"])).not.toContain("add_dependency");
-    expect(names("development", ["repo.read", "code.write", "deps.manage"], null)).not.toContain("add_dependency");
-    expect(toolsFor({ stage: "development", permissions: ["code.write", "deps.manage"], branch: null, sandbox }).map((t) => t.name)).not.toContain("add_dependency");
-    for (const stage of ["analysis", "review", "security", "approval", "testing"] as const) {
-      expect(names(stage, ["repo.read", "code.write", "deps.manage", "tests.run"]), stage).not.toContain("add_dependency");
-    }
+  it("add_dependency goes only to the developer on its branch, while the sandbox is on", () => {
+    expect(names("development")).toContain("add_dependency");
+    expect(names("development", null)).not.toContain("add_dependency");
+    expect(toolsFor({ stage: "development", branch: null, sandbox }).map((t) => t.name)).not.toContain("add_dependency");
+    for (const stage of ["analysis", "review", "security", "approval", "testing"] as const) expect(names(stage), stage).not.toContain("add_dependency");
+  });
+
+  it("dependenciesAllowed follows the same rule (manifest writes and merges)", () => {
+    expect(dependenciesAllowed({ stage: "development", branch: "b", sandbox })).toBe(true);
+    expect(dependenciesAllowed({ stage: "development", branch: "b", sandbox: null })).toBe(false);
+    expect(dependenciesAllowed({ stage: "development", branch: null, sandbox })).toBe(false);
+    expect(dependenciesAllowed({ stage: "testing", branch: "b", sandbox })).toBe(false);
   });
 
   it("add_dependency has a strict schema and logs the package and the first line only", () => {
-    const tool = toolsFor({ stage: "development", permissions: ["code.write", "deps.manage"], branch: "b", sandbox }).find((t) => t.name === "add_dependency")!;
+    const tool = toolsFor({ stage: "development", branch: "b", sandbox }).find((t) => t.name === "add_dependency")!;
     expect(tool.parameters).toMatchObject({ required: ["name", "version", "dev"], additionalProperties: false });
     const step = toolStep("add_dependency", JSON.stringify({ name: "@fontsource/inter", version: null, dev: false }), 'Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): committed …\nImport it …');
     expect(step).toEqual({ tool: "add_dependency", target: null, ok: true, summary: 'Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): committed …' });
@@ -142,10 +147,10 @@ describe("sandbox tools", () => {
 describe("skill tools", () => {
   it("are offered in every stage only when the agent has skills", () => {
     for (const stage of ["analysis", "development", "review", "security", "approval", "testing"] as const) {
-      expect(toolsFor({ stage, permissions: ["repo.read"], branch: null, skills: [{}] }).map((t) => t.name), stage).toEqual(
+      expect(toolsFor({ stage, branch: null, skills: [{}] }).map((t) => t.name), stage).toEqual(
         expect.arrayContaining(["search_skill", "read_skill"])
       );
-      expect(toolsFor({ stage, permissions: ["repo.read"], branch: null, skills: [] }).map((t) => t.name)).not.toContain("search_skill");
+      expect(toolsFor({ stage, branch: null, skills: [] }).map((t) => t.name)).not.toContain("search_skill");
     }
   });
 
@@ -165,11 +170,11 @@ describe("reference tools", () => {
 
   it("are offered in every stage only when the card has references", () => {
     for (const stage of ["analysis", "development", "review", "security", "approval", "testing"] as const) {
-      expect(toolsFor({ stage, permissions: ["repo.read"], branch: null, references }).map((t) => t.name), stage).toEqual(
+      expect(toolsFor({ stage, branch: null, references }).map((t) => t.name), stage).toEqual(
         expect.arrayContaining(["list_references", "read_reference"])
       );
-      expect(toolsFor({ stage, permissions: [], branch: null, references: { items: [], vision: true } }).map((t) => t.name)).not.toContain("read_reference");
-      expect(toolsFor({ stage, permissions: [], branch: null, references: null }).map((t) => t.name)).not.toContain("list_references");
+      expect(toolsFor({ stage, branch: null, references: { items: [], vision: true } }).map((t) => t.name)).not.toContain("read_reference");
+      expect(toolsFor({ stage, branch: null, references: null }).map((t) => t.name)).not.toContain("list_references");
     }
   });
 
@@ -182,20 +187,16 @@ describe("reference tools", () => {
 
 describe("merge tools", () => {
   const MERGE = ["merge_default_branch", "read_conflict", "resolve_conflict", "finish_merge"];
-  const names = (stage: Parameters<typeof toolsFor>[0]["stage"], permissions: Parameters<typeof toolsFor>[0]["permissions"], branch: string | null = "agent/acm-1-x") =>
-    toolsFor({ stage, permissions, branch }).map((tool) => tool.name);
+  const names = (stage: Parameters<typeof toolsFor>[0]["stage"], branch: string | null = "agent/acm-1-x") => toolsFor({ stage, branch }).map((tool) => tool.name);
 
-  it("go to the developer with Write code once the branch exists", () => {
-    expect(names("development", ["repo.read", "code.write"])).toEqual(expect.arrayContaining(MERGE));
-    expect(names("development", ["repo.read"])).not.toContain("merge_default_branch");
-    expect(names("development", ["repo.read", "code.write"], null)).not.toContain("merge_default_branch");
-    for (const stage of ["analysis", "review", "security", "approval", "testing"] as const) {
-      expect(names(stage, ["repo.read", "code.write", "deps.manage", "tests.run"]), stage).not.toContain("merge_default_branch");
-    }
+  it("go to the developer once the branch exists", () => {
+    expect(names("development")).toEqual(expect.arrayContaining(MERGE));
+    expect(names("development", null)).not.toContain("merge_default_branch");
+    for (const stage of ["analysis", "review", "security", "approval", "testing"] as const) expect(names(stage), stage).not.toContain("merge_default_branch");
   });
 
   it("have strict schemas", () => {
-    const tools = toolsFor({ stage: "development", permissions: ["code.write"], branch: "b" }).filter((t) => MERGE.includes(t.name));
+    const tools = toolsFor({ stage: "development", branch: "b" }).filter((t) => MERGE.includes(t.name));
     expect(tools).toHaveLength(4);
     for (const tool of tools) expect(tool.strict).toBe(true);
     expect(tools.find((t) => t.name === "resolve_conflict")!.parameters).toMatchObject({ required: ["path", "content"], additionalProperties: false });

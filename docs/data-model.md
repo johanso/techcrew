@@ -223,7 +223,7 @@ A workspace is bound to **exactly one** GitHub repository, chosen at creation. O
 | `agent_merge_mode` | text | no | Default `manual`. Settings → Agents → Merging (`MERGE_MODES`): `manual`, `auto_low_risk` (merge on their own only when the Lead's final risk is low) or `auto` (merge once approval, tests and CI pass). Backfilled from v0.1's `agent_auto_merge` (true → `auto`) by migration 0005; that column was dropped in 0007. Unknown values read as `manual`. |
 | `ai_fallback_order` | text[] | yes | Company ids (`PROVIDER_IDS`) in the order to try when one runs out of credit or of your Claude plan (Settings → AI → This workspace only). Null = OpenAI, Anthropic, OpenRouter. Read through `normalizeFallbackOrder`; companies it doesn't list follow in the built-in order. |
 | `ai_auto_failover` | boolean | no | Default `false`. Settings → AI providers: when a company runs out of credit mid-run and the other has a key, move the agents on it there and restart the stage. |
-| `sandbox_enabled` | boolean | no | Default `false`. Settings → Sandbox: agents with `tests.run` get the sandbox tools (migration 0009). |
+| `sandbox_enabled` | boolean | no | Default `false`. Settings → Sandbox: the Developer and the Tester get the sandbox tools, the Developer `add_dependency` (migration 0009). |
 | `sandbox_commands` | jsonb | yes | `{ install, test, build }` (each a command or null), saved with the switch, prefilled from `package.json`. See [sandbox.md](sandbox.md). |
 | `memory_mode` | text | no | Default `repo` (migration 0021). Brain → Settings (`MEMORY_MODES`): where the project's memory lives: `repo` (files under `.techteam/memory/` in the repository), `local` (`memory_notes` rows of this workspace) or `off` (agents get no memory, not even the owner's). Unknown values read as `repo`. |
 | `memory_bootstrapped_at` | timestamp | yes | When the Brain was last built from the repository (a successful bootstrap; null = never). Written by the app. |
@@ -328,13 +328,13 @@ One row per agent role per workspace. The six roles (`analyst`, `developer`, `re
 | `instructions` | text | no | | The agent's operating instructions (system prompt), 50–8,000 chars. |
 | `model` | text | no | | A model's route id from the model catalog (`claude-sonnet-5-5`, `gpt-6.1-terra`, `deepseek/…`): its company is the agent's company (AI Team → Configure). |
 | `provider_models` | jsonb | no | `{}` | The agent's model per provider (`{ openai, anthropic }`), so a provider switch and back restores it. |
-| `skills` | text[] | no | `{}` | **Permission** ids from `PERMISSIONS` (`permissions` in Drizzle). Kept its v0.1 name; "skills" now means the knowledge packs in `agent_skills`. |
+| `skills` | text[] | no | `{}` | Old per-agent permission ids (`permissions` in Drizzle; v0.1 name). **Unused** since the restructure (no permissions or Trust Score); kept so the dev database stays shared with older branches, dropped in a later migration. |
 | `monthly_budget_cents` | integer | no | | $1–$10,000. |
 | `max_turns` | integer | yes | | Model turns per pipeline stage (3–100). `null` = role default (`AGENT_ROLES[key].defaults.maxTurns`: analyst 12, developer 40, reviewer 15, security 15, lead 8, tester 12). |
 | `enabled` | boolean | no | `true` | Paused agents can't be Run; a running stage stops at its next turn. |
-| `trust_score` | integer | yes | | Latest Trust Score (0–100), duplicated from the report for queries. |
-| `trust_report` | jsonb | yes | | `TrustReport` (`lib/agent-trust.ts`): findings, checks, mode (`rules` \| `ai`), model, time. Older rows may hold a removed Switch report; the next scan replaces it. |
-| `trust_scanned_at` | timestamp | yes | | |
+| `trust_score` | integer | yes | | The old Trust Score (0–100). **Unused** since the restructure (no permissions or Trust Score); kept so the dev database stays shared with older branches, dropped in a later migration. |
+| `trust_report` | jsonb | yes | | The old Trust Score report. **Unused** since the restructure (no permissions or Trust Score); kept so the dev database stays shared with older branches, dropped in a later migration. |
+| `trust_scanned_at` | timestamp | yes | | **Unused** since the restructure (no permissions or Trust Score); kept so the dev database stays shared with older branches, dropped in a later migration. |
 | `created_at`, `updated_at` | timestamp | no | `now()` | |
 
 ## agent_skills
@@ -359,7 +359,7 @@ from `agent-skills/catalog.json`, and their files are read from disk; uploaded s
 | `file_count`, `total_bytes` | integer | no | | Text files kept and their UTF-8 size. |
 | `scan` | jsonb | yes | | `SkillScan` (`lib/agent-skills-config.ts`): `status` (`passed` \| `warned`), findings (rules and AI), `reviewedBy` (`builtin` \| `rules` \| `ai`), model, time. |
 | `suggested_roles` | text[] | no | `{}` | Agent keys it fits: built-ins' default roles, or the upload's metadata / AI proposal. |
-| `requires_permissions` | text[] | no | `{}` | Permission ids from `techteam-requires`; the configure dialog warns when an agent lacks one. |
+| `requires_permissions` | text[] | no | `{}` | Permission ids from `techteam-requires`. **Unused** since the restructure (no permissions or Trust Score); kept so the dev database stays shared with older branches, dropped in a later migration. |
 | `created_by_id` | integer | yes | | → `users.id`, set null. |
 | `created_at`, `updated_at` | timestamp | no | `now()` | |
 
@@ -642,8 +642,8 @@ an unknown `status` (e.g. after renaming a column), `getBoardData` shows it in *
 
 Agent ids (`assignee_agent_id`, `agents.key`) are the role keys in `AGENT_KEYS`
 ([`lib/agent-config.ts`](../lib/agent-config.ts)): `analyst`, `developer`, `reviewer`, `security`, `lead`, `tester`. An unknown id renders
-as unassigned. `skills` (permissions) are validated against `PERMISSIONS` by `parseAgentConfigInput`; `model` by its shape
-there (`isModelId`), and a new model must be one the catalog offers now (`saveAgentAction`).
+as unassigned. `model` is validated by its shape in `parseAgentConfigInput`
+(`isModelId`), and a new model must be one the catalog offers now (`saveAgentAction`).
 Skill `type`, `load` and `source` values live in [`lib/agent-skills-config.ts`](../lib/agent-skills-config.ts); note `type`,
 `load`, `status`, `origin` and the memory modes in [`lib/memory-config.ts`](../lib/memory-config.ts); signal `kind`, the
 rejection reasons, rework causes, scopes and the question's states in [`lib/memory-signals.ts`](../lib/memory-signals.ts).
@@ -680,7 +680,7 @@ Switch Trust): the tables `ai_provider_keys`, `switch_connections` and `trust_sc
 `npm run backup` first.** Backups made by v0.9.0 and earlier still restore: `RETIRED_TABLES` in
 [`lib/backup/registry.mjs`](../lib/backup/registry.mjs) lists the dropped tables, a restore skips their rows with one
 warning each, and columns the schema no longer has are ignored with a warning. A table that is neither in the schema nor
-retired is still refused. `agents.trust_report` may hold an old Switch report until the next rule scan replaces it.
+retired is still refused.
 
 ## Schema changes
 

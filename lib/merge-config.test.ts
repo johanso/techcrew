@@ -73,24 +73,24 @@ describe("routeConflict", () => {
   const conflict = (path: string, sides: Partial<PlannedConflict> = {}): PlannedConflict => ({ path, base: blob("b"), ours: blob("o"), theirs: blob("t"), ...sides });
 
   it("gives text conflicts to the agent, as content or delete", () => {
-    expect(routeConflict(conflict("src/app.ts"), [])).toEqual({ route: "agent", kind: "content" });
-    expect(routeConflict(conflict("src/app.ts", { ours: null }), [])).toEqual({ route: "agent", kind: "delete" });
+    expect(routeConflict(conflict("src/app.ts"), false)).toEqual({ route: "agent", kind: "content" });
+    expect(routeConflict(conflict("src/app.ts", { ours: null }), false)).toEqual({ route: "agent", kind: "delete" });
   });
 
   it("takes the default branch's lockfile", () => {
     for (const path of ["package-lock.json", "web/pnpm-lock.yaml", "yarn.lock", "Cargo.lock", "go.sum"]) {
-      expect(routeConflict(conflict(path), []), path).toEqual({ route: "lockfile" });
+      expect(routeConflict(conflict(path), false), path).toEqual({ route: "lockfile" });
     }
   });
 
   it("refuses protected paths, links and submodules, and manifests without Manage dependencies", () => {
-    expect(routeConflict(conflict(".github/workflows/ci.yml"), ["deps.manage"]).route).toBe("refused");
-    expect(routeConflict(conflict(".env.local"), []).route).toBe("refused");
-    expect(routeConflict(conflict("link", { ours: blob("o", "120000") }), []).route).toBe("refused");
-    expect(routeConflict(conflict("vendor/lib", { theirs: { mode: "160000", type: "commit", sha: "c" } }), []).route).toBe("refused");
-    expect(routeConflict(conflict("package.json"), ["code.write"])).toMatchObject({ route: "refused", reason: expect.stringContaining("Manage dependencies") });
-    expect(routeConflict(conflict("package.json"), ["code.write", "deps.manage"])).toEqual({ route: "agent", kind: "content" });
-    expect(routeConflict(conflict(".env.example"), [])).toEqual({ route: "agent", kind: "content" });
+    expect(routeConflict(conflict(".github/workflows/ci.yml"), true).route).toBe("refused");
+    expect(routeConflict(conflict(".env.local"), false).route).toBe("refused");
+    expect(routeConflict(conflict("link", { ours: blob("o", "120000") }), false).route).toBe("refused");
+    expect(routeConflict(conflict("vendor/lib", { theirs: { mode: "160000", type: "commit", sha: "c" } }), false).route).toBe("refused");
+    expect(routeConflict(conflict("package.json"), false)).toMatchObject({ route: "refused", reason: expect.stringContaining("sandbox is on") });
+    expect(routeConflict(conflict("package.json"), true)).toEqual({ route: "agent", kind: "content" });
+    expect(routeConflict(conflict(".env.example"), false)).toEqual({ route: "agent", kind: "content" });
   });
 });
 

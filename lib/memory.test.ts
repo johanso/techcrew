@@ -125,35 +125,35 @@ describe("isolation between workspaces and owners", () => {
 
 describe("the memory tools", () => {
   const memory = memoryOf(1, 10);
-  const ctx = (over: Partial<ToolContext> = {}) => ({ memory, stage: "development", permissions: [], branch: null, ...over }) as unknown as ToolContext;
+  const ctx = (over: Partial<ToolContext> = {}) => ({ memory, stage: "development", branch: null, ...over }) as unknown as ToolContext;
   const ALL_STAGES = ["analysis", "development", "review", "security", "approval", "testing"] as const;
 
-  it("are offered in every stage, with no permission, when notes exist", () => {
+  it("are offered in every stage when notes exist", () => {
     for (const stage of ALL_STAGES) {
-      const names = toolsFor({ stage, permissions: [], branch: null, memory }).map((t) => t.name);
-      expect(names, stage).toEqual(["search_memory", "read_memory"]);
+      const names = toolsFor({ stage, branch: null, memory }).map((t) => t.name);
+      expect(names, stage).toEqual(expect.arrayContaining(["search_memory", "read_memory"]));
     }
   });
 
   it("are not offered without notes", () => {
-    expect(toolsFor({ stage: "analysis", permissions: ["repo.read"], branch: null, memory: null }).map((t) => t.name)).not.toContain("search_memory");
-    expect(toolsFor({ stage: "analysis", permissions: ["repo.read"], branch: null, memory: { userId: 1, workspaceId: 10, notes: [] } }).map((t) => t.name)).not.toContain("read_memory");
+    expect(toolsFor({ stage: "analysis", branch: null, memory: null }).map((t) => t.name)).not.toContain("search_memory");
+    expect(toolsFor({ stage: "analysis", branch: null, memory: { userId: 1, workspaceId: 10, notes: [] } }).map((t) => t.name)).not.toContain("read_memory");
   });
 
-  it("are read-only and add no capability: a permission-less agent gets nothing that writes", () => {
-    const names = toolsFor({ stage: "development", permissions: [], branch: "b", memory }).map((t) => t.name);
-    expect(names).toEqual(["search_memory", "read_memory"]);
+  it("are read-only and add no capability: they add only themselves to a stage's tools", () => {
+    const without = toolsFor({ stage: "review", branch: "b" }).map((t) => t.name);
+    expect(toolsFor({ stage: "review", branch: "b", memory }).map((t) => t.name)).toEqual([...without, "search_memory", "read_memory"]);
   });
 
   it("have strict schemas", () => {
-    const tools = toolsFor({ stage: "analysis", permissions: [], branch: null, memory });
+    const tools = toolsFor({ stage: "analysis", branch: null, memory }).filter((t) => t.name.endsWith("_memory"));
     for (const tool of tools) expect(tool.strict).toBe(true);
     expect(tools[0]!.parameters).toMatchObject({ required: ["query", "files"], additionalProperties: false });
     expect(tools[1]!.parameters).toMatchObject({ required: ["key", "offset"], additionalProperties: false });
   });
 
   it("run through callTool and are logged by target only, never the note's text", async () => {
-    const tools = toolsFor({ stage: "review", permissions: [], branch: null, memory });
+    const tools = toolsFor({ stage: "review", branch: null, memory });
     const found = await callTool(ctx({ stage: "review" }), tools, "search_memory", JSON.stringify({ query: "tests vitest", files: null }));
     expect(found.output).toContain("project/ws10-tests");
     expect(found.step).toEqual({ tool: "search_memory", target: "tests vitest", ok: true, summary: null });
@@ -164,7 +164,7 @@ describe("the memory tools", () => {
   });
 
   it("refuse a call when the agent has no memory tools", async () => {
-    const none = await callTool(ctx({ memory: null }), toolsFor({ stage: "review", permissions: [], branch: null }), "search_memory", JSON.stringify({ query: "x", files: null }));
+    const none = await callTool(ctx({ memory: null }), toolsFor({ stage: "review", branch: null }), "search_memory", JSON.stringify({ query: "x", files: null }));
     expect(none.output).toMatch(/^Error: tool search_memory is not available/);
   });
 

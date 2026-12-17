@@ -89,8 +89,7 @@ lib/                         Server logic (most files start with `import "server
   reference-images.ts        Reference images as model input per provider, placeholders hydrated from local storage (pure)
   reference-pdf.ts           PDF text at upload (unpdf, page and character caps)
   agents.ts                  Agents persistence, team view, activity/spend ledger, task key prefix
-  agent-config.ts            Agent roles, permissions, models (shared client/server)
-  agent-trust.ts             Trust Score rule scan, incl. enabled skills' scan findings (pure)
+  agent-config.ts            Agent roles, defaults, models (shared client/server)
   agent-skills-config.ts     Agent skills vocabulary: types, loads, sources, limits, metadata keys, scan type (shared)
   agent-skills.ts            Skill library + assignments, ensureBuiltinSkills, the agent's skills for prompt and tools
   builtin-skills.ts          Built-ins: agent-skills/catalog.json + reading their files from disk
@@ -109,7 +108,7 @@ lib/                         Server logic (most files start with `import "server
   agent-loop.ts              One model turn with function tools (OpenAI Responses, Anthropic Messages or OpenRouter
                              Chat Completions)
   agent-simulated.ts         Scripted agents for AGENTS_SIMULATED=true
-  agent-tools.ts             Agent tools on the GitHub API, gated by stage and permissions; search_skill/read_skill;
+  agent-tools.ts             Agent tools on the GitHub API, chosen by the stage and the environment; search_skill/read_skill;
                              list_references/read_reference; the merge tools
   repo-paths.ts              Which paths agents may write (protected paths, manifests, lockfiles)
   branch-merge.ts            merge_default_branch and conflict resolution through the Git Data API
@@ -159,7 +158,7 @@ AGENTS.md / CLAUDE.md        Conventions for contributors and AI agents (CLAUDE.
 | `/dashboard` | signed in | Redirects to the newest workspace's dashboard, or to `/workspaces/new`. |
 | `/dashboard/[workspaceId]` | owner | Overview. |
 | `/dashboard/[workspaceId]/board` | owner | Kanban board. `?log=<card id>` opens that card's agent log. |
-| `/dashboard/[workspaceId]/ai-team` | owner | AI Team: agents, configure dialog, trust score, spending, activity. |
+| `/dashboard/[workspaceId]/ai-team` | owner | AI Team: agents, configure dialog, spending, activity. |
 | `/dashboard/[workspaceId]/pull-requests` | owner | Agent pull requests (refreshed from GitHub on load), review/test verdicts, **Merge**. |
 | `/dashboard/[workspaceId]/activity` | owner | Workspace activity timeline (`?show=` for older events). |
 | `/dashboard/[workspaceId]/settings` | owner | Your account: profile (`#account`), AI (`#ai`: Claude plan on this computer, account keys, models, then this workspace's automatic switch and fallback order), spending across projects (`#usage`). This workspace: details (`#workspace`), automation (`#agents`), Sandbox (`#sandbox`), Agent skills summary (`#skills`). |

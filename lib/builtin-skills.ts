@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import catalog from "@/agent-skills/catalog.json";
-import { isAgentKey, isPermissionId, type AgentKey, type PermissionId } from "@/lib/agent-config";
+import { isAgentKey, type AgentKey } from "@/lib/agent-config";
 import { isSkillLoad, isSkillType, type SkillLoad, type SkillType } from "@/lib/agent-skills-config";
 import { cleanSkillPath } from "@/lib/skill-format";
 
@@ -21,7 +21,6 @@ export type BuiltinSkill = {
   type: SkillType;
   load: SkillLoad;
   roles: AgentKey[];
-  requires: PermissionId[];
   license: string;
   origin: string;
   url: string;
@@ -37,7 +36,6 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = catalog.skills.map((skill) => ({
   type: isSkillType(skill.type) ? skill.type : "technical",
   load: isSkillLoad(skill.load) ? skill.load : "on_demand",
   roles: skill.roles.filter(isAgentKey),
-  requires: skill.requires.filter(isPermissionId),
 }));
 
 export function builtinSkill(slug: string) {

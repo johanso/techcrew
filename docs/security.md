@@ -110,11 +110,14 @@ How the app protects accounts, data and secrets, and what isn't covered yet.
 
 The pipeline acts on the repository with the workspace owner's token, so its guardrails live in code, not prompts:
 
-- **Tools follow permissions** (`toolsFor` in `lib/agent-tools.ts`): no *Write code* → no write tools; writes only target
-  the run's own `agent/…` branch, never the default branch. Tool calls outside the agent's set are refused even if
+- **Tools follow the stage** (`toolsFor` in `lib/agent-tools.ts`; there are no per-agent permissions): only the
+  development stage gets write tools, and writes only target the run's own `agent/…` branch, never the default branch.
+  Review, approval and testing stages read only. Tool calls outside the agent's set are refused even if
   the model invents them.
 - **Protected paths**: agents can't write `.github/workflows/*` (a workflow could exfiltrate repository secrets),
-  `.env*` files (except `.env.example`), `.git/` or `.techteam/` (the Brain's notes). Dependency manifests and lockfiles need *Manage dependencies*.
+  `.env*` files (except `.env.example`), `.git/` or `.techteam/` (the Brain's notes). Dependency manifests and lockfiles change only in the development stage with the
+  sandbox on (`dependenciesAllowed`), where `add_dependency` resolves packages with `--ignore-scripts`; the risk floor
+  still rates any dependency change medium or higher.
   Paths with `..`, empty segments or a leading `/` are rejected. The rules live in `lib/repo-paths.ts` and cover the
   merge tools too.
 - **Merging the default branch** (`merge_default_branch`, `lib/branch-merge.ts`): the merge commit only moves the
@@ -143,7 +146,7 @@ The pipeline acts on the repository with the workspace owner's token, so its gua
   as a tarball (the GitHub token stays in the app, the `docker` CLI gets only a small environment: `PATH`, `HOME` and
   `DOCKER_HOST` for a remote host, what Docker Desktop's CLI needs locally, never a secret), tests and builds run with `--network=none`, as user `node`, without
   capabilities, on a read-only root filesystem, with CPU, memory, process and time limits. Only the Developer and the
-  Tester get the tools (`tests.run`, Settings → Sandbox on); the agent log keeps the command and its outcome line,
+  Tester get the tools (their stages, with Settings → Sandbox on); the agent log keeps the command and its outcome line,
   never the output. The host itself is set up by `deploy/setup.sh`: firewall (SSH, 80, 443), keys-only SSH without
   root (`--lock-ssh`), Docker publishing ports on localhost by default, fail2ban and unattended upgrades. A ufw rule
   refuses traffic from Docker bridges to the host, so no container reaches the host's SSH or other services.
@@ -188,8 +191,8 @@ guardrails are about keeping it inside TechTeam's tools and away from the owner'
   skills. The owner confirms the signed-in account once; every stage re-checks email and organization and refuses on a
   mismatch. `--bare` isn't used (it can't read a plan login); the other flags remove every built-in tool, settings
   source, slash command and MCP server but TechTeam's.
-- **Permissions stay tools.** The CLI has no shell, no file access and no web: only TechTeam's MCP endpoint, which
-  serves `toolsFor(stage, permissions, …)` and runs calls through the same `callTool` (protected paths, the run's own
+- **The stage's tools only.** The CLI has no shell, no file access and no web: only TechTeam's MCP endpoint, which
+  serves `toolsFor(stage, …)` and runs calls through the same `callTool` (protected paths, the run's own
   branch, sandbox rules, references, skills). Tool output stays untrusted data under the same operating protocol.
 - **The endpoint's credential** is an HMAC of run, stage and round with `TOKEN_ENCRYPTION_KEY` (nothing stored),
   checked in constant time, and only valid while that stage is the one working. It reaches the CLI through the child's
@@ -227,8 +230,8 @@ Skills are text that reaches agent prompts, so they're treated like any other un
   review when a provider key exists (the skill is passed as data to review, never as instructions). Rules run first,
   so a blocked skill costs nothing. The confirm step carries an AES-GCM sealed token (version, AI findings, 30 min) so
   the install can't swap the file or drop the AI's findings, and the rules run again on install.
-- **Trust score**: enabled uploaded skills' findings count in every agent's rule-based trust scan; switching a skill
-  on or off, a new version or a delete rescans the affected agents. Built-ins count as reviewed.
+- **Findings stay on the skill**: non-critical findings are shown with it in the skill library.
+  A skill never adds a tool. Built-ins count as reviewed.
 
 ## Brain (memory)
 
@@ -238,7 +241,7 @@ Notes are written by their owner, the repository, or from the [librarian's propo
 accepts or merges them: nothing writes memory on its own.
 
 - **Reference data, never instructions.** The operating protocol says memory never overrides it and a note never adds a
-  tool or a permission; the Memory block repeats it and tells the agent to skip a note that asks for secrets, commands or
+  tool; the Memory block repeats it and tells the agent to skip a note that asks for secrets, commands or
   to ignore the protocol. A note can't close or open the block's tags (`<` before `memory`, `task`, `skill`, `system` … is
   neutralized). The tools are read-only (`search_memory`, `read_memory`) and logged by key only.
 - **A deterministic scan** (`lib/memory-scan.ts`, sharing patterns with `lib/skill-scan.ts`) on every save and **again every

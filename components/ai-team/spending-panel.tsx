@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const CATEGORIES: { id: SpendCategory; label: string; tone: string }[] = [
   { id: "tasks", label: "Task runs", tone: "bg-brand-emphasis" },
   { id: "configuration", label: "AI drafting", tone: "bg-action" },
-  { id: "scans", label: "Trust scans", tone: "bg-success" },
+  { id: "scans", label: "Skill reviews", tone: "bg-success" },
   // Only the Lead pays for the librarian: the others don't list it.
   { id: "memory", label: "Memory (librarian)", tone: "bg-warning" },
 ];
@@ -44,7 +44,7 @@ export function SpendingPanel({ spend, budgetCents, onPlan = false }: { spend: A
 
         {onPlan ? (
           <p className="text-xs text-muted-foreground">
-            Task runs on your plan add no API spend. What shows here is API spend from other computers, AI drafting and trust scans.
+            Task runs on your plan add no API spend. What shows here is API spend from other computers, AI drafting and skill reviews.
           </p>
         ) : (
           <>

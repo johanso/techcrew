@@ -110,7 +110,7 @@ describe("merge tools against a real git repository", { timeout: 60_000 }, () =>
     rmSync(join(repoDir, "src/old.ts"));
     const theirs = commitAll("theirs");
 
-    const ctx = { token: "t", repo: "o/r", defaultBranch: "main", branch: "agent/san-2-totals", runId: 1, permissions: ["repo.read", "code.write"] as never, canAddDependency: false };
+    const ctx = { token: "t", repo: "o/r", defaultBranch: "main", branch: "agent/san-2-totals", runId: 1, canAddDependency: false };
     const started = await mergeDefaultBranch(ctx);
     expect(started.split("\n")[0]).toBe("Merging main into agent/san-2-totals: 2 conflicts to resolve.");
     expect(started).toContain("src/util.ts");
@@ -160,7 +160,7 @@ describe("merge tools against a real git repository", { timeout: 60_000 }, () =>
     git(["checkout", "-q", "main"]);
     write({ "src/app.ts": lines(10).replace("line 5\n", "line 5 main2\n") });
     commitAll("main2");
-    const ctx = { token: "t", repo: "o/r", defaultBranch: "main", branch: "agent/b", runId: 1, permissions: ["code.write"] as never, canAddDependency: true };
+    const ctx = { token: "t", repo: "o/r", defaultBranch: "main", branch: "agent/b", runId: 1, canAddDependency: true };
 
     expect((await mergeDefaultBranch(ctx)).split("\n")[0]).toBe("Merging main into agent/b: 1 conflict to resolve.");
     expect((await mergeDefaultBranch(ctx)).split("\n")[0]).toBe("A merge of main into agent/b is in progress: 1 conflict left of 1.");

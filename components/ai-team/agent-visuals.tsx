@@ -1,7 +1,6 @@
 import { AgentFace } from "@/components/ai-team/agent-face";
 import { AGENT_TONE_CLASS } from "@/components/dashboard/agent-avatar";
 import { MICROS_PER_USD, formatCents, formatMicros, type AgentKey, type AgentTone } from "@/lib/agent-config";
-import { trustGrade } from "@/lib/agent-trust";
 import type { AgentStatus } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 
@@ -113,50 +112,5 @@ export function BudgetMeter({
         <div className={cn("h-full rounded-full transition-[width] duration-500", fill)} style={{ width: `${width}%` }} />
       </div>
     </div>
-  );
-}
-
-/** Circular 0–100 gauge colored by trust grade. */
-export function TrustRing({ score, size = 88, className }: { score: number; size?: number; className?: string }) {
-  const stroke = 8;
-  const radius = (size - stroke) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const grade = trustGrade(score);
-
-  return (
-    <div className={cn("relative shrink-0", grade.tone, className)} style={{ width: size, height: size }}>
-      <svg viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden>
-        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" strokeWidth={stroke} className="stroke-muted" />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - score / 100)}
-          className="transition-[stroke-dashoffset] duration-700"
-        />
-      </svg>
-      <span className="absolute inset-0 flex flex-col items-center justify-center text-foreground">
-        <span className="text-2xl leading-none font-bold tabular-nums">{score}</span>
-        <span className="text-[10px] font-medium text-muted-foreground">/ 100</span>
-      </span>
-    </div>
-  );
-}
-
-/** Compact trust score for cards: shield + score, colored by grade. */
-export function TrustChip({ score }: { score: number | null }) {
-  if (score === null) return <span className="text-xs text-muted-foreground">Not scanned</span>;
-  const grade = trustGrade(score);
-  return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-medium" title={`Trust Score: ${grade.label}`}>
-      <span aria-hidden className={cn("size-1.5 rounded-full bg-current", grade.tone)} />
-      <span className="font-semibold tabular-nums">{score}</span>
-      <span className="text-muted-foreground">trust</span>
-    </span>
   );
 }

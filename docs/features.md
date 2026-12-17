@@ -109,7 +109,7 @@ The header bell shows a count of unread notifications (9+ above nine) and opens 
 | Merged | Auto merge went through | Pull Requests |
 | Merge blocked | A conflict or failing build; says which follow-up card the Tester filed | Pull Requests |
 | Analyst needs info | The analyst asked a question instead of starting | The card's agent log (Answer the analyst) |
-| Agents stopped | A run failed (paused agent, budget, missing permission, GitHub, out of turns, error) | The card's agent log |
+| Agents stopped | A run failed (paused agent, budget, GitHub, out of turns, error) | The card's agent log |
 | Out of credit | The provider refused for lack of credit and the run stopped | The board (switch and retry) |
 | Run interrupted | TechTeam stopped mid-run and the run was ended (`interrupted`); press Run to continue the same branch | The card's agent log |
 | Switched provider | Auto failover moved the agents on a company out of credit to the next one in your fallback order | Settings → AI providers |
@@ -343,7 +343,7 @@ Review, so the board still has six columns:
 | Analysis | Analyst | Reads the card and the code (read-only). Hands it to the Developer with acceptance criteria, a plan, relevant files and notes, or asks one question (**needs info**: comment on the GitHub issue with *Comment on issues*, card back to Todo). |
 | In Development | Developer | Creates `agent/<key>-<slug>` from the default branch and commits to it through the GitHub API (write, edit, delete files). Then a pull request is opened (`Closes #<issue>` for GitHub cards). |
 | In Development (CI) | — | The **CI gate**: the card waits ("Waiting for CI on PR #n…") until every check on the pushed commit finishes, polling every 30 s for up to 15 minutes. A check the change broke sends the work straight back to the Developer with each failing check's annotations and the end of its job log; nobody reviews a red build. A check that fails on the default branch too doesn't block. No CI in the repository (no workflow in `.github/workflows/` and no check within about a minute): it moves on. Still running at 15 minutes: review starts and the merge waits for CI. |
-| In Review (review) | Reviewer + Security, in parallel | The **Reviewer** reads the diff for correctness and conventions against the acceptance criteria: approve or request changes with file-level findings. Only for what the developer can fix in code: checks that need a browser or device are listed as manual checks and never block. **Security** reads the same diff for leaked secrets, injection, missing auth checks, unsafe permissions and risky dependencies: each finding has a severity (critical, high, medium, low), a category, the file and the fix. Both post on the PR with *Review pull requests*. After rework each gets its earlier findings and checks those. |
+| In Review (review) | Reviewer + Security, in parallel | The **Reviewer** reads the diff for correctness and conventions against the acceptance criteria: approve or request changes with file-level findings. Only for what the developer can fix in code: checks that need a browser or device are listed as manual checks and never block. **Security** reads the same diff for leaked secrets, injection, missing auth checks, unsafe permissions and risky dependencies: each finding has a severity (critical, high, medium, low), a category, the file and the fix. Both post on the PR. After rework each gets its earlier findings and checks those. |
 | In Review (approval) | Lead | Reads both reviews and the measured diff (files, changed lines) and decides: **approve** or **request changes** (a list of what must change, with its source). Rates the change's **risk** — low, medium or high — with reasons; the pipeline raises it to a floor it can't talk away (below). Posted on the PR. |
 | Testing | Tester | Verifies statically (no test runner): automated pre-checks (branch exists and has commits, reported files are in the diff, no conflict markers, PR open, merges cleanly into the default branch, the CI gate's result) plus its own review. A PR GitHub reports as conflicting fails and goes back to the Developer. |
 | Done | — | After the merge. |
@@ -359,7 +359,7 @@ Review, so the board still has six columns:
   **Merge** button on the Pull Requests page; *Automatic when low risk* merges on its own only when the Lead's final
   risk is low (medium and high wait, and the notification says why); *Automatic* merges whatever the risk. Automatic
   merges happen as soon as GitHub says the PR is mergeable and CI is green (it waits up to 10 minutes for checks). A **conflict or failing build** makes the Tester file a follow-up bug
-  card on top of Todo (and a GitHub issue with *File issues*); the original run ends with the reason. Running that card
+  card on top of Todo (on the board only, no GitHub issue); the original run ends with the reason. Running that card
   fixes the same pull request (above).
 - **Task pickup** (Settings → Agents): *Manual* = Run; *Automatic* = every 2 minutes the Analyst takes the top Todo
   card that was never run, one card at a time per workspace.
@@ -370,10 +370,13 @@ Review, so the board still has six columns:
   Reviewer or Security that runs out of turns becomes a missing check for the Lead (minimum risk medium). The Analyst,
   the Lead and the Tester running out of turns stop the run. A rerun after a run that stopped with commits and no pull
   request continues its branch. Pausing an agent or reaching its budget stops the run at its next turn.
-- **Permissions are enforced**: an agent only gets the tools its permissions allow (*Read repository* → list/read/search files,
-  plus the branch diff for the Reviewer, Security, Lead and Tester; *Write code* → write/edit/delete on the run's
-  branch, Developer only; *Read CI results* → checks). Dependency manifests need
-  *Manage dependencies*; CI workflows, `.env*` files (except `.env.example`) and `.git/` can never be written.
+- **Tools come from the stage**, not from per-agent permissions (there are none): every agent lists, reads and
+  searches files; the Developer writes, edits and deletes on the run's branch and merges the default branch into it;
+  the Reviewer, Security, Lead and Tester get the branch diff and the checks. The environment adds the rest: with the
+  sandbox on, the Developer and the Tester run tests, builds and commands, the Developer changes dependencies
+  (`add_dependency`, manifests), and with previews on the Tester gets the browser. Without the sandbox, dependency
+  manifests can't be written. CI workflows, `.env*` files (except `.env.example`), `.git/` and `.techteam/` can never
+  be written.
   With the sandbox on, *Manage dependencies* plus *Write code* gives the Developer `add_dependency`: npm adds one
   package in the sandbox and package.json and the lockfile are committed together (npm repositories only;
   [sandbox.md](sandbox.md#adding-a-package)). A font the card names is added this way (`@fontsource/…`) and imported,
@@ -409,21 +412,19 @@ Review, so the board still has six columns:
 
 `/dashboard/[workspaceId]/ai-team`. Every workspace gets six agents on first use: **Analyst** (requirements &
 planning), **Developer** (implementation), **Reviewer** (code review), **Security** (security review), **Lead**
-(approval & risk) and **Tester** (quality assurance), each with a face, written instructions, default permissions, a model
-and a monthly budget. Workspaces created before Security and Lead existed get them the next time the page loads or a
-card runs. Security and Lead are read-only by default (read the repository, issues and CI; post reviews).
+(approval & risk) and **Tester** (quality assurance), each with a face, written instructions, a model and a monthly budget. Workspaces created before Security and Lead existed get them the next time the page loads or a
+card runs. Security and Lead never write: their stages read the repository, the diff and CI and post reviews.
 
-- **Stats** — Active agents (active/total, how many are working on cards or paused), Trust Score (team average,
-  grade, lowest agent), Monthly spending (all agents, against the sum of their budgets).
+- **Stats** — Active agents (active/total, how many are working on cards or paused), Monthly spending (all agents, against the sum of their budgets).
 - **Agent cards** (three per row on wide screens) — the agent's face with a status dot, status (Ready, Working = a run
   is in this agent's phase and its stage hasn't finished, Paused, Over budget), description; while working, a brand
   border, a ring on the face and a "Working on KEY" box with what it's doing ("The Developer is editing
-  src/styles.css."), live; model, *Permissions · N*, *Skills · N*, trust score, open cards and a budget bar (turns warning at 75 %,
+  src/styles.css."), live; model, *Skills · N*, open cards and a budget bar (turns warning at 75 %,
   error at 100 %). Buttons: **Configure** and **View activity**.
 - **Configure** (dialog) — Active/Paused switch, description, instructions (**Reset to default**; **Draft with AI**
   asks the AI (OpenAI, else Claude) for a description and instructions tailored to the repository's description, languages, topics and
-  README, the selected permissions and budget, plus an optional focus; **Undo** restores the previous text; nothing is
-  saved until **Save changes**), **Permissions** by category with risk level and *Default* tags (**Reset to defaults**),
+  README, what the agent's stage can do and the budget, plus an optional focus; **Undo** restores the previous text; nothing is
+  saved until **Save changes**),
   **Company** (OpenAI, Anthropic or OpenRouter; one without a key says *No key* and links to Settings) and **Model**
   (that company's **current models from the model catalog**, each with its price per 1M tokens in / out — or *Your
   plan* when your Claude plan carries it on this computer — an eye when it sees images, and a hint: tier, *sees images*
@@ -431,39 +432,23 @@ card runs. Security and Lead are read-only by default (read the repository, issu
   picks the closest model of the same tier, so each agent can work on a different company. New models appear on their
   own after the daily refresh; an agent whose model is no longer offered keeps it, shown as *Older model* in the picker
   and *older* on its card, until you pick another) and
-  monthly budget (presets $25/$50/$100/$250). The side panel shows the **Trust Score** (ring,
-  grade — Trusted ≥ 85, Needs review ≥ 70, At risk — summary, checks passed, findings, **Scan again**) and
+  monthly budget (presets $25/$50/$100/$250). The side panel shows
   **Spending** for the month (spent, budget bar, remaining, projection, reset date, breakdown: task runs, AI drafting,
-  trust scans) and **Skills** (only the skills this agent has on, with type, load and source badges and a switch
+  skill reviews) and **Skills** (only the skills this agent has on, with type, load and source badges and a switch
   that saves at once; one switched off stays listed until the dialog closes, so it can be switched back; **Add a
-  skill** opens a search over the rest of the library, *Recommended* ones for the role first, up to 8 results; a
-  warning when a skill assumes a permission the agent lacks; **Manage skills** → Settings → Agent skills). Saving logs exactly what changed and re-scores the agent.
+  skill** opens a search over the rest of the library, *Recommended* ones for the role first, up to 8 results; **Manage skills** → Settings → Agent skills). Saving logs exactly what changed.
 - **View activity** (drawer) — this month's event count and spend, open cards, then events grouped by day: joined,
-  configuration changes, pauses, AI drafts and scans (with their cost), cards assigned by Run, each pipeline stage
+  configuration changes, pauses, AI drafts and skill reviews (with their cost), cards assigned by Run, each pipeline stage
   (with its cost and turn count), pull requests opened/merged and follow-up issues filed.
 - **Live process** — what the agents are doing, step by step (see [Live process](#live-process)).
 
-Without `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` the page shows "No AI provider connected", **Draft with AI** is disabled and scans are rule-based.
-
-**Permissions vs. what the runtime does.** The pipeline enforces permissions as tools (until v0.3 these were called
-"skills"; the database column is still `agents.skills`):
-
-| Permission | Platform support today |
-| --- | --- |
-| Read repository, Read board & issues | ✅ list/read/search files (GitHub API); the card is in the agent's brief. |
-| Write code on branches, Open pull requests | ✅ Developer commits through the GitHub contents API; the pipeline opens the PR. |
-| Review pull requests, Comment on issues, File issues, Read CI results | ✅ Reviews (Reviewer, Security, Lead) and test reports posted on the PR, needs-info comments, merge follow-up issues, check runs/statuses. |
-| Manage dependencies | ✅ Without it, manifests and lockfiles can't be written. With *Write code* and the sandbox on, the Developer gets `add_dependency` (npm: package.json and the lockfile in one commit). |
-| Merge pull requests | 🟡 Not an agent tool: merging is controlled by Settings → Agents (manual, automatic when low risk, automatic). |
-| Write tests, Run tests in a sandbox | ✅ With Settings → Sandbox on: `run_tests`, `run_build` and `run_command` for the Developer and the Tester, in gVisor containers ([sandbox.md](sandbox.md)). Off: tests are only written as files. |
-| Web research | ❌ Needs a search tool (e.g. OpenAI's web search tool in the Responses API). |
-| Read environment secrets | ❌ No per-workspace secrets store. |
+Without `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` the page shows "No AI provider connected", **Draft with AI** is disabled and uploaded skills get the rule scan only.
 
 ## Agent skills
 
 Skills are knowledge packs agents read while they work, in the [Agent Skills](https://agentskills.io) format: a folder
 with `SKILL.md` (YAML frontmatter `name` + `description`, markdown body) and optional reference `.md` files. They are
-never executed. Not to be confused with **permissions**, which decide what an agent may do.
+never executed and never add a tool: an agent's tools come from its stage.
 
 - **Type**: *Technical* (how to use a technology well, e.g. modern HTML/CSS/JS) or *Practice* (how to do a kind of work
   well, e.g. security review, testing). **Load**: *Always loaded* (the SKILL.md body, ≤ 8 KB, goes into every prompt;
@@ -507,15 +492,13 @@ never executed. Not to be confused with **permissions**, which decide what an ag
     techteam-type: practice          # technical | practice
     techteam-load: always            # always | on_demand
     techteam-roles: tester, reviewer # agents it fits
-    techteam-requires: tests.write   # permissions it assumes (warning in the configure dialog)
   ```
   otherwise the AI review proposes them (one call on OpenAI, else Anthropic, billed to the Security agent as a
   scan), and the user confirms.
 - **Security scan** (`lib/skill-scan.ts` + the AI review when a provider key exists): prompt-injection phrases,
   credentials, sending secrets out (critical: blocked); pushing to the default branch, disabling tests or CI, sending
   data to URLs, `curl | sh`, invisible characters, instructions in hidden HTML comments (high); large encoded blobs
-  (medium). Non-critical findings install with the skill and count in the **trust score** of every agent that has
-  it on; built-ins count as reviewed.
+  (medium). Non-critical findings install with the skill and stay listed on it; built-ins count as reviewed.
 
 ## Brain
 
@@ -544,7 +527,7 @@ you review ([brain-plan.md](brain-plan.md); parts A to C).
   stage's first turn (provider prompt caching), so a note changed mid-stage applies from the next stage. When notes
   exist, every agent also gets read-only `search_memory` (ranked like skills, boosted by the files it names) and
   `read_memory`; they appear in the agent log by key only. The Reviewer checks the change against the notes and reports
-  a violation as a finding. Memory never adds a tool or a permission, and no agent can write to `.techteam/`.
+  a violation as a finding. Memory never adds a tool, and no agent can write to `.techteam/`.
 - **Not yet**: promotion of project lessons to your memory, marking notes stale and usage counters (part D of the plan).
 
 ### The librarian and its proposals
@@ -663,7 +646,7 @@ Security), Approval (Lead), Testing, Merge (automatic, no agent).
   ([Signals](#signals-what-it-learns-from)). Empty state: "No agent pull requests yet". **View on GitHub** opens the repo's `/pulls`.
 - **Activity** — the workspace timeline, newest first, grouped by day: everything the agents logged (assignments,
   each pipeline stage with its result and cost, pull requests opened and merged, follow-up issues, configuration,
-  pauses, trust scans, provider switches) plus what people did on the board ("You" for your own): cards created, moved to
+  pauses, provider switches) plus what people did on the board ("You" for your own): cards created, moved to
   another column (drag and drop or the dialog), edited (which fields) and removed. Each event: title
   with its cost in a small grey badge on the right (what the agent spent on models for that step; agent stages always
   show it, $0.00 included),

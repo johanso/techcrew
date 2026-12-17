@@ -5,17 +5,17 @@ import { cleanRepoPath, isLockfile, pathWriteRefusal } from "@/lib/repo-paths";
 describe("pathWriteRefusal", () => {
   it("refuses protected paths for everyone", () => {
     for (const path of [".github/workflows/ci.yml", ".env", "app/.env.local", ".git/config", ".techteam/memory/conventions.md", ".techteam/memory/notes/a.md"]) {
-      expect(pathWriteRefusal(path, ["code.write", "deps.manage"]), path).toMatch(/^Refused: .* is protected/);
+      expect(pathWriteRefusal(path, true), path).toMatch(/^Refused: .* is protected/);
     }
-    expect(pathWriteRefusal(".env.example", [])).toBeNull();
-    expect(pathWriteRefusal(".github/dependabot.yml", [])).toBeNull();
+    expect(pathWriteRefusal(".env.example", false)).toBeNull();
+    expect(pathWriteRefusal(".github/dependabot.yml", false)).toBeNull();
   });
 
   it("needs Manage dependencies for manifests and lockfiles", () => {
-    expect(pathWriteRefusal("package.json", ["code.write"])).toMatch(/Manage dependencies/);
-    expect(pathWriteRefusal("web/package-lock.json", ["code.write"])).toMatch(/Manage dependencies/);
-    expect(pathWriteRefusal("package.json", ["code.write", "deps.manage"])).toBeNull();
-    expect(pathWriteRefusal("src/package.ts", ["code.write"])).toBeNull();
+    expect(pathWriteRefusal("package.json", false)).toMatch(/sandbox is on/);
+    expect(pathWriteRefusal("web/package-lock.json", false)).toMatch(/sandbox is on/);
+    expect(pathWriteRefusal("package.json", true)).toBeNull();
+    expect(pathWriteRefusal("src/package.ts", false)).toBeNull();
   });
 });
 

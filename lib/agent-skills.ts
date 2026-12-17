@@ -3,9 +3,8 @@ import "server-only";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { agentSkillAssignments, agentSkillFiles, agentSkills, agents, db, type AgentSkillRow } from "@/db";
-import { AGENT_KEYS, isAgentKey, isPermissionId, type AgentKey } from "@/lib/agent-config";
+import { AGENT_KEYS, isAgentKey, type AgentKey } from "@/lib/agent-config";
 import { isSkillLoad, isSkillSource, isSkillType, sortRoles, type SkillScan, type SkillView } from "@/lib/agent-skills-config";
-import type { TrustSkillInput } from "@/lib/agent-trust";
 import { BUILTIN_SKILLS, builtinSkill, readBuiltinFile } from "@/lib/builtin-skills";
 import { cleanSkillPath, parseFrontmatter } from "@/lib/skill-format";
 import { formatSearchResults, pageSkillFile, rankSkillFiles, type PromptSkill } from "@/lib/skill-runtime";
@@ -55,7 +54,6 @@ export async function ensureBuiltinSkills(workspaceId: number, force = false) {
       fileCount: skill.fileCount,
       totalBytes: skill.totalBytes,
       suggestedRoles: skill.roles,
-      requiresPermissions: skill.requires,
     };
     if (existing) {
       ids.set(skill.slug, existing.id);
@@ -120,7 +118,6 @@ export function toSkillView(row: AgentSkillRow, enabledFor: AgentKey[]): SkillVi
     totalBytes: row.totalBytes,
     scan: row.scan ?? null,
     roles: sortRoles(row.suggestedRoles),
-    requires: row.requiresPermissions.filter(isPermissionId),
     enabledFor: sortRoles(enabledFor),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -175,15 +172,6 @@ export async function getAgentSkills(agentId: number): Promise<AgentSkill[]> {
     .where(and(eq(agentSkillAssignments.agentId, agentId), eq(agentSkillAssignments.enabled, true)))
     .orderBy(asc(agentSkills.slug));
   return rows.map(({ skill }) => ({ id: skill.id, slug: skill.slug, source: skill.source, row: skill }));
-}
-
-/** What the trust scan weighs: each enabled skill's source and scan findings. */
-export async function getTrustSkills(agentId: number): Promise<TrustSkillInput[]> {
-  return (await getAgentSkills(agentId)).map((s) => ({
-    slug: s.slug,
-    source: isSkillSource(s.source) ? s.source : "uploaded",
-    findings: s.row.scan?.findings ?? [],
-  }));
 }
 
 async function readSkillFile(skill: AgentSkill, path: string): Promise<string | null> {

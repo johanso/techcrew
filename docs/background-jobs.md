@@ -89,8 +89,7 @@ analysis ──ready──▶ development ──▶ PR ──┤                
   approval, testing). Review and security run in **parallel** (`Promise.all` of two `runStage` calls): Inngest runs
   their steps side by side, each still one step per model turn, with ids prefixed by the stage so they never collide.
   1. `<stage>-<round>-start` → `beginStage`: agent enabled + under budget (`checkAgentCanRun`; no budget check when the
-     agent's stage takes the owner's plan on this computer), required permissions
-     present (Developer: `code.write`, `pr.open`), run marked running in the stage's phase only if it's still active
+     agent's stage takes the owner's plan on this computer), run marked running in the stage's phase only if it's still active
      (`markStageRunning`), card moved to the phase's column and assigned (the phase's first agent only), a `task_run`
      activity row opened.
   2. `<stage>-<round>-turn-<n>` → `runStageTurn`: resolves the stage's route on its first turn (the owner's plan
@@ -132,7 +131,7 @@ analysis ──ready──▶ development ──▶ PR ──┤                
   30 s apart (automatic merges only; up to 10 minutes, then the run waits for a manual merge).
 - **Merge** ([`lib/pull-requests.ts`](../lib/pull-requests.ts)): merges (squash) only when GitHub reports the PR mergeable
   and every check run / commit status passed. A conflict or failing build makes the Tester file a follow-up card in Todo
-  (and a GitHub issue with the **File issues** permission); the run ends `failed` with the reason. Running the
+  (on the board only, no GitHub issue); the run ends `failed` with the reason. Running the
   follow-up card continues on the same PR: the Developer merges the default branch in (`merge_default_branch`,
   [features.md](features.md#merging-the-default-branch)) and the pipeline reviews and tests it again; the merge moves
   both cards to Done.

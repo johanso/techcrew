@@ -8,7 +8,6 @@ import { generateAgentAction, saveAgentAction } from "@/app/dashboard/[workspace
 import { AGENT_STATUS, AgentPortrait } from "@/components/ai-team/agent-visuals";
 import { SkillsPanel } from "@/components/ai-team/skills-panel";
 import { SpendingPanel } from "@/components/ai-team/spending-panel";
-import { TrustPanel } from "@/components/ai-team/trust-panel";
 import { FormMessage } from "@/components/auth/form-parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -28,16 +27,12 @@ import {
   INSTRUCTIONS_MAX,
   PROVIDER_IDS,
   PROVIDERS,
-  PERMISSION_CATEGORIES,
-  PERMISSIONS,
   agentModelFor,
   formatMicros,
   isAgentProvider,
   type AgentModelId,
   type AgentProvider,
   type ProviderStatus,
-  type PermissionId,
-  type PermissionRisk,
 } from "@/lib/agent-config";
 import { MAX_TURNS_MAX, MAX_TURNS_MIN } from "@/lib/agent-run-config";
 import type { AgentConfigField, AgentView } from "@/lib/agents";
@@ -57,21 +52,12 @@ import {
 import { cn } from "@/lib/utils";
 
 
-const RISK: Record<PermissionRisk, { label: string; dot: string; text: string }> = {
-  low: { label: "Low risk", dot: "bg-success", text: "text-muted-foreground" },
-  medium: { label: "Medium risk", dot: "bg-action", text: "text-muted-foreground" },
-  high: { label: "High risk", dot: "bg-warning", text: "text-foreground" },
-  critical: { label: "Critical", dot: "bg-error", text: "text-error" },
-};
-
 /** "Balanced · sees images · 1M context", or "Older model" for one the catalog no longer offers. */
 function modelHint(model: CatalogModel) {
   return [model.current ? TIER_LABEL[model.tier] : "Older model", model.vision ? "sees images" : "text only", formatContext(model.contextLength)]
     .filter(Boolean)
     .join(" · ");
 }
-
-const samePermissions = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((s) => b.includes(s));
 
 export function AgentConfigDialog({
   open,
@@ -153,7 +139,6 @@ function ConfigForm({
   const models = pickerModels(catalog, provider, agent.model);
   const selected = findModel(catalog, model) ?? unknownModel(model);
   const onPlan = Boolean(plans[provider]);
-  const [permissions, setPermissions] = useState<PermissionId[]>(agent.permissions);
   const [budget, setBudget] = useState(String(agent.monthlyBudgetCents / 100));
   const [maxTurns, setMaxTurns] = useState(String(agent.maxTurns));
   const [errors, setErrors] = useState<Partial<Record<AgentConfigField, string>>>({});
@@ -167,7 +152,6 @@ function ConfigForm({
     description.trim() !== agent.description ||
     instructions.trim() !== agent.instructions ||
     model !== agent.model ||
-    !samePermissions(permissions, agent.permissions) ||
     budgetCents !== agent.monthlyBudgetCents ||
     Number(maxTurns) !== agent.maxTurns;
 
@@ -182,7 +166,6 @@ function ConfigForm({
         description,
         instructions,
         model,
-        permissions,
         monthlyBudgetUsd: budget.trim() === "" ? Number.NaN : budgetUsd,
         maxTurns: maxTurns.trim() === "" ? Number.NaN : Number(maxTurns),
       });
@@ -252,7 +235,6 @@ function ConfigForm({
             aiEnabled={aiEnabled}
             instructions={instructions}
             description={description}
-            permissions={permissions}
             budgetUsd={budgetCents / 100}
             error={errors.instructions}
             onChange={(next) => {
@@ -264,17 +246,6 @@ function ConfigForm({
             onReset={() => {
               setInstructions(defaults.instructions);
               clearError("instructions");
-            }}
-          />
-
-          <PermissionPicker
-            value={permissions}
-            defaults={defaults.permissions}
-            roleName={agent.name}
-            error={errors.permissions}
-            onChange={(next) => {
-              setPermissions(next);
-              clearError("permissions");
             }}
           />
 
@@ -464,9 +435,8 @@ function ConfigForm({
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4 border-t border-border/70 bg-canvas px-5 py-6 lg:border-t-0 lg:border-l">
-          <TrustPanel agent={agent} workspaceId={workspaceId} dirty={dirty} aiEnabled={aiEnabled} />
           <SpendingPanel spend={agent.spend} budgetCents={budgetCents} onPlan={onPlan} />
-          <SkillsPanel agent={agent} skills={skills} permissions={permissions} workspaceId={workspaceId} />
+          <SkillsPanel agent={agent} skills={skills} workspaceId={workspaceId} />
         </aside>
       </div>
 
@@ -496,7 +466,6 @@ function InstructionsField({
   aiEnabled,
   instructions,
   description,
-  permissions,
   budgetUsd,
   error,
   onChange,
@@ -508,7 +477,6 @@ function InstructionsField({
   aiEnabled: boolean;
   instructions: string;
   description: string;
-  permissions: PermissionId[];
   budgetUsd: number;
   error?: string;
   onChange: (next: { instructions?: string; description?: string }) => void;
@@ -524,7 +492,7 @@ function InstructionsField({
   const generate = () => {
     setDraftError(null);
     startGenerating(async () => {
-      const result = await generateAgentAction(workspaceId, agent.id, { permissions, monthlyBudgetUsd: budgetUsd, focus });
+      const result = await generateAgentAction(workspaceId, agent.id, { monthlyBudgetUsd: budgetUsd, focus });
       if (!result.ok) return setDraftError(result.error);
       setDraft({ costMicros: result.costMicros, repoAware: result.repoAware, previous: { instructions, description } });
       onChange({ instructions: result.instructions, description: result.description });
@@ -570,7 +538,7 @@ function InstructionsField({
             <SparklesIcon className="mt-0.5 size-4 shrink-0 text-brand-emphasis" />
             <p className="text-xs text-muted-foreground">
               AI writes a description and instructions for the <span className="font-semibold text-foreground">{agent.name}</span>,
-              tailored to <span className="font-semibold text-foreground">{repoFullName}</span> and the permissions and budget below. Nothing is
+              tailored to <span className="font-semibold text-foreground">{repoFullName}</span> and the budget below. Nothing is
               saved until you review it and click Save.
             </p>
           </div>
@@ -637,92 +605,5 @@ function InstructionsField({
         </span>
       </div>
     </Field>
-  );
-}
-
-/** Permissions grouped by category as checkbox cards; the role's defaults are tagged and restorable. */
-function PermissionPicker({
-  value,
-  defaults,
-  roleName,
-  error,
-  onChange,
-}: {
-  value: PermissionId[];
-  defaults: PermissionId[];
-  roleName: string;
-  error?: string;
-  onChange: (next: PermissionId[]) => void;
-}) {
-  const isDefault = samePermissions(value, defaults);
-  const toggle = (id: PermissionId) => onChange(value.includes(id) ? value.filter((s) => s !== id) : [...value, id]);
-
-  return (
-    <fieldset className="flex flex-col gap-4 border-t border-border/70 pt-6" aria-describedby="permissions-hint">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="flex flex-col gap-0.5">
-          <legend className="text-sm font-medium">
-            Permissions <span className="text-muted-foreground tabular-nums">· {value.length} granted</span>
-          </legend>
-          <p id="permissions-hint" className="text-xs text-muted-foreground">
-            What the {roleName} may do, enforced as tools. Each permission raises the trust scan&apos;s risk weight.
-          </p>
-        </div>
-        {!isDefault && (
-          <Button type="button" variant="ghost" size="sm" onClick={() => onChange(defaults)} className="text-muted-foreground">
-            <RotateCcwIcon data-icon="inline-start" />
-            Reset to defaults
-          </Button>
-        )}
-      </div>
-
-      {PERMISSION_CATEGORIES.map((category) => (
-        <div key={category.id} className="flex flex-col gap-2">
-          <p className="eyebrow text-muted-foreground">{category.label}</p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {PERMISSIONS.filter((s) => s.category === category.id).map((permission) => {
-              const checked = value.includes(permission.id);
-              const risk = RISK[permission.risk];
-              return (
-                <label
-                  key={permission.id}
-                  className={cn(
-                    "flex cursor-pointer gap-3 rounded-lg border bg-card p-3 transition-colors hover:bg-accent has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50",
-                    checked && "border-brand/40 bg-brand/5 hover:bg-brand/10"
-                  )}
-                >
-                  <input type="checkbox" className="sr-only" checked={checked} onChange={() => toggle(permission.id)} />
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border border-input bg-card transition-colors",
-                      checked && "border-primary bg-primary text-primary-foreground"
-                    )}
-                  >
-                    {checked && <CheckIcon className="size-3" strokeWidth={3} />}
-                  </span>
-                  <span className="flex min-w-0 flex-col gap-1">
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-sm font-semibold">{permission.name}</span>
-                      {defaults.includes(permission.id) && (
-                        <span className="rounded-full bg-muted px-1.5 py-px text-[10px] font-semibold text-muted-foreground ring-1 ring-border/70">
-                          Default
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-xs text-muted-foreground">{permission.description}</span>
-                    <span className={cn("flex items-center gap-1.5 text-[11px] font-medium", risk.text)}>
-                      <span aria-hidden className={cn("size-1.5 rounded-full", risk.dot)} />
-                      {risk.label}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </div>
-      ))}
-      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-    </fieldset>
   );
 }

@@ -47,13 +47,6 @@ describe("roles", () => {
     expect(roleDefaultModel(live, "developer", "openrouter")).toBe("deepseek/deepseek-v4-pro-0813");
     expect(roleDefaultModel(live, "tester", "openrouter")).toBe("deepseek/deepseek-v4.1-flash-1017");
   });
-
-  it("keeps the reviewers that gate a merge read-only by default", () => {
-    const writes = ["code.write", "tests.write", "deps.manage", "pr.open", "pr.merge", "issues.create", "tests.run", "secrets.read"];
-    for (const key of ["security", "lead"] as const) {
-      expect(AGENT_ROLES[key].defaults.permissions.filter((permission) => writes.includes(permission)), key).toEqual([]);
-    }
-  });
 });
 
 describe("agentModelFor", () => {

@@ -52,7 +52,7 @@ export function BrainView({
       <PageHeader
         eyebrow="Memory"
         title="Brain"
-        description="What your agents know before they start: how this project is worked on, and how you like work done. Notes are reference data. They can never change an agent's rules, tools or permissions."
+        description="What your agents know before they start: how this project is worked on, and how you like work done. Notes are reference data. They can never change an agent's rules or tools."
       />
 
       <LibrarianCard workspaceId={workspaceId} {...librarian} />

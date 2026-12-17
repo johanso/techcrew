@@ -168,12 +168,10 @@ always with the owner's token and always on the linked repository:
 | Resolved file / automatically merged file | Developer's `resolve_conflict`, or `merge_default_branch` for files that merge line by line | `POST /git/blobs` (not in any commit until the merge is committed) |
 | Merge commit with resolved conflicts | Developer's `finish_merge` | `POST /git/trees` (on the default branch's tree), `POST /git/commits` (parents: branch head, default head), `PATCH /git/refs/heads/{branch}` (`force: false`, so only a fast-forward) |
 | Open pull request (`Closes #<issue>` for GitHub cards) | Development done | `POST /pulls` |
-| Review comment | Reviewer verdict (*Review pull requests*) | `POST /pulls/{n}/reviews` (event `COMMENT`) |
-| Test report comment | Tester verdict (*Comment on issues*) | `POST /issues/{n}/comments` |
-| Question on the issue | Analyst needs info (*Comment on issues*) | `POST /issues/{n}/comments` |
+| Review comment | Reviewer, Security and Lead reports | `POST /pulls/{n}/reviews` (event `COMMENT`) |
+| Question on the issue | Analyst needs info (GitHub cards) | `POST /issues/{n}/comments` |
 | Answer on the issue | The owner answers the analyst on the board (only when the question was posted) | `POST /issues/{n}/comments` |
 | Squash merge | Manual Merge, or auto-merge after review + tests + CI | `PUT /pulls/{n}/merge` (with the head sha) |
-| Follow-up issue | Merge blocked by conflict / failing build (*File issues*) | `POST /issues` (label `bug`) |
 
 Reads: tree, contents, code search (default branch only), compare, PR state and mergeability, check runs and commit
 statuses; for a merge with conflicts also the merge base (`compare`), the three commits and their recursive trees

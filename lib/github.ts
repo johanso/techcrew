@@ -586,14 +586,6 @@ export async function createIssueComment(token: string, fullName: string, number
   await githubRequest(token, `/repos/${fullName}/issues/${number}/comments`, { method: "POST", body: { body } });
 }
 
-export async function createIssue(token: string, fullName: string, input: { title: string; body: string; labels: string[] }) {
-  const issue = await githubRequest<{ id: number; number: number; html_url: string; updated_at: string }>(token, `/repos/${fullName}/issues`, {
-    method: "POST",
-    body: input,
-  });
-  return { id: issue.id, number: issue.number, url: issue.html_url, updatedAt: issue.updated_at };
-}
-
 export type CheckSummary = {
   /** "success" when every check passed (or there are none), "pending" while any runs, "failure" otherwise. */
   state: "success" | "pending" | "failure";

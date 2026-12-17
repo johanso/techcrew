@@ -1,5 +1,3 @@
-import type { PermissionId } from "@/lib/agent-config";
-
 /**
  * Which repository paths agents may write: the rules behind write_file, replace_in_file, delete_file and the merge
  * tools (lib/agent-tools.ts, lib/branch-merge.ts). Pure, so both use the same rules and they're tested.
@@ -10,7 +8,8 @@ import type { PermissionId } from "@/lib/agent-config";
 // through the dedicated memory pull request, never inside a card's change).
 export const PROTECTED_PATHS = [/^\.github\/workflows\//, /(^|\/)\.env(\.(?!example$)[^/]*)?$/, /(^|\/)\.git\//, /^\.techteam\//];
 
-// Dependency manifests and lockfiles need the "Manage dependencies" permission.
+// Dependency manifests and lockfiles change only where dependencies may change: the Developer with the sandbox on
+// (dependenciesAllowed in lib/agent-tools.ts), which also gives it add_dependency.
 export const MANIFEST_PATHS =
   /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|Pipfile(\.lock)?|go\.(mod|sum)|Cargo\.(toml|lock)|Gemfile(\.lock)?|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?)$/;
 
@@ -30,11 +29,14 @@ export function cleanRepoPath(path: unknown) {
   return trimmed;
 }
 
-/** Why an agent with these permissions may not write `path`, as the tool's answer; null when it may. */
-export function pathWriteRefusal(path: string, permissions: readonly PermissionId[]) {
+/**
+ * Why an agent may not write `path`, as the tool's answer; null when it may. `dependencies`: this stage may change
+ * dependency manifests (the Developer with the sandbox on).
+ */
+export function pathWriteRefusal(path: string, dependencies: boolean) {
   if (isProtectedPath(path)) return `Refused: ${path} is protected (CI workflows, env files, git internals and the Brain's memory folder can't be changed by agents).`;
-  if (isManifestPath(path) && !permissions.includes("deps.manage")) {
-    return `Refused: ${path} is a dependency manifest and this agent doesn't have the "Manage dependencies" permission. Solve it without new dependencies, or explain in your result that a dependency is needed.`;
+  if (isManifestPath(path) && !dependencies) {
+    return `Refused: ${path} is a dependency manifest, and dependencies change only when the workspace's sandbox is on. Solve it without new dependencies, or explain in your result that a dependency is needed.`;
   }
   return null;
 }
