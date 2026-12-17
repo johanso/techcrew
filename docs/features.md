@@ -35,7 +35,7 @@ There is no sign-up and no password: signing in with GitHub is also what lets ag
   GitHub sign-in) asks: *Adopt it with @you* keeps every workspace, board and agent; *Create a separate account* starts empty.
 - **Redirects.** `/sign-in?next=/some/path` goes there afterwards (same-origin paths only), otherwise to `/workspaces`.
   Visiting while signed in redirects right away.
-- **Reconnect GitHub.** Where GitHub access is missing or rejected (board, create-workspace page, Brain, Settings), the
+- **Reconnect GitHub.** Where GitHub access is missing or rejected (board, create-workspace page, Settings), the
   button leads to `/sign-in?reconnect=1&next=…`: signed in, you see **Reconnect GitHub** with **Cancel**, authorize again
   (code or token) with the same GitHub account, and return to where you were. Another account is refused.
 - **Sign out** is in the user menu (header avatar): it clears the cookie. **Disconnect** (create-workspace page) also deletes
@@ -276,7 +276,7 @@ Full rules and limits: [github-integration.md](github-integration.md#issue-sync)
 ## Card actions: Run, Merge, agent log and Remove
 
 Each card has a **▶** button and a **⋯** menu (**Run** or **Stop agents**, **View agent log** once it has run,
-**Remember this** and **Remove task**; see [Signals](#signals-what-it-learns-from)). In **Done**, ▶ is replaced by a green check (a
+and **Remove task**). In **Done**, ▶ is replaced by a green check (a
 status, not a button); **Run again** stays in the ⋯ menu. When the card's pull
 request is ready for a manual merge ("PR #n ready to merge"), ▶ becomes a green **Merge** button and the menu adds
 **Merge PR #n** and **View PR on GitHub**. Merging runs the same checks as the Pull Requests page; the board then
@@ -308,9 +308,7 @@ card's drag area, so using them never starts a drag or opens the dialog.
   ended (its result in green, or why it stopped in red), the **files changed**, and the list of tool calls (read,
   listed, searched, wrote, edited, deleted, checked the diff, checked CI), with failed calls and their error in red.
   It follows a running card every 5 s. Notifications link straight to it (`/board?log=<card>`). Runs from before the
-  log existed show "Nothing logged". Each tool call and each stage's ending has a **Remember this** bookmark.
-- A card whose pull request was closed without merging shows **Why was PR #n rejected?** below it
-  ([Signals](#signals-what-it-learns-from)).
+  log existed show "Nothing logged".
 
 Locally, Run needs the Inngest Dev Server (`npm run dev` starts it with the app); otherwise it shows an error saying so.
 
@@ -514,107 +512,6 @@ never executed and never add a tool: an agent's tools come from its stage.
   data to URLs, `curl | sh`, invisible characters, instructions in hidden HTML comments (high); large encoded blobs
   (medium). Non-critical findings install with the skill and stay listed on it; built-ins count as reviewed.
 
-## Brain
-
-`/dashboard/[workspaceId]/brain` (sidebar **Brain**): the notes agents read before they work, where they live, what
-TechTeam has collected to learn from, and the [librarian](#the-librarian-and-its-proposals) that turns it into proposals
-you review ([brain-plan.md](brain-plan.md); parts A to C).
-
-- **A note** is a short Markdown summary (≤ 2,000 characters) with a title, a type (convention, decision, pitfall,
-  command, preference, lesson), when it loads (**always**: in every prompt; **on demand**: found by search), optional
-  file patterns it is relevant to, and a status (active, stale, disabled; only active notes reach agents).
-- **Two layers.** *Project notes* belong to this repository; *Your memory* belongs to you and every project of yours
-  reads it (keep it free of project details).
-- **Where the project's notes live** (Brain → **Settings**, per workspace): **In the repository** (default): the files
-  `.techteam/memory/conventions.md` (the always-loaded core; no header needed) and `.techteam/memory/notes/<name>.md` on
-  the default branch, read with your GitHub connection (cached about a minute, read again when the branch moves).
-  TechTeam writes there only with the memory pull request you open yourself (below); you can also edit the files. A notice
-  warns that notes in a public repository are public. **On this computer**: notes kept by TechTeam (create, edit, switch
-  off, delete on the page), nothing added to the repository. **Off**: agents get no memory at all.
-- **What the page shows**: the project's notes (read-only in `repo` mode, with the file and **N files skipped** and why: a
-  bad header, a file over 6,000 bytes, a note over 2,000 characters, or a security-scan block); your own notes with
-  create, edit, switch off and delete in a dialog (the scan's findings show there: critical ones refuse the note,
-  warnings are listed after saving); and **What agents get**: the exact block added to every stage's prompt, with its
-  size against the limits (2,000 characters of project core, 1,000 of yours) and how many notes are left to search.
-- **What agents do with it.** Every stage's system prompt gets a **Memory** block after the skills: the project's core
-  first, then yours, framed as reference data that never overrides the operating protocol. The block is fixed on the
-  stage's first turn (provider prompt caching), so a note changed mid-stage applies from the next stage. When notes
-  exist, every agent also gets read-only `search_memory` (ranked like skills, boosted by the files it names) and
-  `read_memory`; they appear in the agent log by key only. The Reviewer checks the change against the notes and reports
-  a violation as a finding. Memory never adds a tool, and no agent can write to `.techteam/`.
-- **Not yet**: promotion of project lessons to your memory, marking notes stale and usage counters (part D of the plan).
-
-### The librarian and its proposals
-
-The **librarian** reads what was collected and proposes changes to the notes. It isn't a seventh agent and has no tools or
-write access: it is one structured model call whose answer TechTeam checks (the signals it may cite, the notes it may
-change, the limits, the security scan, repeats) and drops what fails. Nothing it says reaches an agent without you.
-
-- **The model only proposes project notes.** It never writes **Your memory**: that gets proposals only from a
-  **Remember this** you typed for everything, each as one new note in your own words (title: its first line or sentence;
-  preference; always loaded), still checked, scanned, deduped and waiting for you. These need no model, so they appear
-  without an API key and with the Lead paused or out of budget; the run says why the rest couldn't run. A **Remember
-  this** saved with someone else's text unchanged can only become a project proposal.
-
-- **When it runs.** **Learn now** (any unused signal). On its own (Brain → Settings → **Learn automatically**, on by
-  default) a few minutes after a pull request is merged or closed, a rejection reason or a **Remember this**, once there
-  are at least 3 unused signals or one you typed, and fewer than 20 proposals wait. One run at a time per project; the
-  card says it is waiting or running, and how the last run ended (what it read, how many proposals, what it left out,
-  the cost). A failed step uses none of its signals up.
-- **Who pays.** The Lead's budget (a paused Lead or a spent budget stops the model's call; the spend shows in the Lead's
-  panel as *Memory (librarian)* and in Activity), with an **API key**: the company of the Lead's model if it has a key,
-  else OpenAI, Anthropic, OpenRouter; the company's **fast** model to learn, its **balanced** model to read a repository.
-  Your Claude plan isn't used. Without a key the card says so. In simulated mode a script stands in and nothing is spent.
-- **Build a first memory from this repository.** Reads, from the default branch with your GitHub connection, only the
-  README, contributing notes, `AGENTS.md` / `CLAUDE.md`, the `package.json` scripts, TypeScript, ESLint and Prettier
-  configuration, up to four CI workflows, the top-level tree and where the tests are (about 40,000 characters at most,
-  never `.env` files or source code), and proposes a conventions note (always loaded; an update when one exists) and up
-  to five on-demand notes. Offered until it has run once; **Read again** afterwards.
-- **A proposal** shows what it does (new note, update, retire), where (This project / Everything), the proposed note next
-  to the current one for an update or a retirement, why, and what it is based on (each signal with **Trusted** or **From
-  an agent**, its card, pull request and entry in Activity; or the repository's files). One **based only on text from
-  agents, CI or the repository** says so and needs a box ticked before it can be accepted or sent. The model makes at
-  most five per learning run; your requests for everything aren't limited by that.
-- **Your memory and projects in mode On this computer**: **Accept**, **Edit then accept** or **Reject**. Accepting writes
-  the note (checked and scanned again); a retirement switches the note off. If the note changed since the proposal was
-  made, nothing is written and the proposal is marked superseded.
-- **Projects in mode In the repository**: choose proposals (editing allowed) and press **Open memory pull request**.
-  Only then is anything written: one commit on a new branch `agent/memory-<date>` that changes only
-  `.techteam/memory/` (conventions to `conventions.md`, other notes to `notes/<name>.md`, a retirement deletes the
-  file), and a pull request **TechTeam memory: N notes** listing the notes, why and what they are based on. While it is
-  open, the next click adds a commit to it (fast-forward only). TechTeam never merges it, and it isn't one of the
-  board's pull requests. The Brain page (and **Check GitHub**) picks up the result: merged → the notes are in; closed
-  without merging → rejected.
-- **Rejecting is remembered**: the same proposal isn't made again. Changing the memory mode keeps waiting proposals and
-  offers what fits the new mode; with memory off nothing can be decided and the librarian doesn't run.
-
-### Signals: what it learns from
-
-TechTeam writes down what you reject and correct. A **signal** is raw material: agents never read it, and nothing becomes
-a note without a review. Every text is capped and passes the memory scanner; a refused text isn't stored. At most 500
-per workspace (used ones, then the oldest, go first).
-
-**With memory off** (Brain → Settings), TechTeam collects nothing on its own and asks nothing: no rework, answer or
-lesson signals, and no "Why was this rejected?" (one still pending from before is hidden and comes back when memory is
-turned on; a pull request closed while it is off is never asked about). **Remember this** stays available, and its dialog
-says the note is kept for when memory is turned on. Activity still lists what was collected and says collection is paused.
-
-| Signal | When | What is kept |
-| --- | --- | --- |
-| **Pull request rejected** | You answer "Why was PR #n rejected?" | The reason (Not what I asked, Wrong approach, Style or conventions, Too big, Not needed, Other) and your note. Trusted. |
-| **Rework** | A run goes back to the Developer: failing CI, the Lead's requested changes or a failed test | The Lead's summary and required changes, the failed checks, or the failing CI checks. From an agent or CI. |
-| **Your answer** | You answer the Analyst's question | Your answer (trusted) with the question (from the agent). |
-| **Lesson** | The Lead suggests up to three with its decision, only when something in the run supports one | Title, text, type and evidence; one per title. From an agent. The agent log says how many were suggested. |
-| **Remember this** | The card's ⋯ menu, or the bookmark on an agent log entry | A note of up to 600 characters and where it applies (This project / Everything). Trusted when you wrote it: a GitHub issue's title or a log entry saved unchanged is kept as someone else's words. |
-
-- **The question** appears once, on the card (below it) and on its Pull Requests row, when a pull request was closed on
-  GitHub without merging. Not when another pull request of the agents took its place (a later one from the same branch,
-  the same card or its follow-up card), and never for a merged one; a rerun that takes a pull request over leaves it
-  open. **✕** or **Don't ask** dismisses it for good; closing the dialog leaves it for later.
-- **Activity** (on the Brain page): the signals, newest first, 20 at a time (**Show more**): the kind, the reason, cause or
-  title, the text, **Trusted** or **From an agent**, the card and pull request, whether the librarian used it, when, and
-  delete.
-
 ## Live process
 
 On the AI Team page, below the agents: the pipeline as four vertical steps — Planning (Planner), Development (Builder),
@@ -658,8 +555,7 @@ under the workspace's merge mode, and a run that reached the merge shows all fou
   verdicts, the **Risk** (low, medium, high: the Reviewer's, raised to the floor), merge error if the last merge was
   blocked, and **Merge** once the tests passed and the Reviewer approved (manual mode; same
   checks and follow-up rules as auto-merge). Opening the page picks up merges and closes done directly on GitHub
-  (cards move to Done). A pull request closed without merging asks **Why was PR #n rejected?** once
-  ([Signals](#signals-what-it-learns-from)). Empty state: "No agent pull requests yet". **View on GitHub** opens the repo's `/pulls`.
+  (cards move to Done). Empty state: "No agent pull requests yet". **View on GitHub** opens the repo's `/pulls`.
 - **Activity** — the workspace timeline, newest first, grouped by day: everything the agents logged (assignments,
   each pipeline stage with its result and cost, pull requests opened and merged, follow-up issues, configuration,
   pauses, provider switches) plus what people did on the board ("You" for your own): cards created, moved to

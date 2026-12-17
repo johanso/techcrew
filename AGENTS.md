@@ -48,7 +48,7 @@ sign in with GitHub ─▶ /workspaces ──(no workspaces)──▶ /workspace
 | Auth | GitHub OAuth device flow (or a personal access token), no remote auth service | Sign-in is also repository access. Stateless signed cookie `tt_session` (`lib/session.ts`, secret in the data dir). The app listens on `127.0.0.1` only and `proxy.ts` refuses foreign `Host` headers. |
 | GitHub | OAuth App, public client id, **no client secret** (`repo read:user`) | `GITHUB_CLIENT_ID` overrides the shipped default (`lib/github-client-id.ts`); tokens are AES-256-GCM encrypted, key in `TOKEN_ENCRYPTION_KEY` or `<data dir>/encryption.key`. |
 | File storage | Local disk (`TECHTEAM_DATA_DIR`, default `~/.techteam/data/files`) | Never public; served through ownership-checked routes. |
-| Jobs | Inngest, always the local Dev Server (pinned `inngest-cli@1.53.0`, bound to `127.0.0.1`) | `lib/inngest/*`, `app/api/inngest`: `agent-task-run`, `agent-auto-pickup`, `run-sweep`, `preview-sweep`, `memory-librarian` (+ `memory-librarian-auto`). No Inngest Cloud. |
+| Jobs | Inngest, always the local Dev Server (pinned `inngest-cli@1.53.0`, bound to `127.0.0.1`) | `lib/inngest/*`, `app/api/inngest`: `agent-task-run`, `agent-auto-pickup`, `run-sweep`, `preview-sweep`. No Inngest Cloud. |
 | Operation | `npm run doctor`, `npm run start:local`, `npm run backup` / `restore` | `scripts/` + `lib/doctor`, `lib/backup` (plain `.mjs`, tested). Backups hold no secrets. |
 | Sandbox (optional) | Docker: this computer's own (local mode) or a prepared host with gVisor (remote mode, `SANDBOX_DOCKER_HOST`, `deploy/setup.sh`) | `lib/sandbox/mode.ts` picks the mode; local needs `npm run sandbox:setup` once. docs/sandbox.md. |
 | AI | OpenAI (`openai` SDK, Responses API), Anthropic (`@anthropic-ai/sdk`, Messages API) and OpenRouter (`openai` SDK, Chat Completions: Google, DeepSeek, Z.ai, xAI, Moonshot models); locally, Claude models can run on the owner's plan through Claude Code (`lib/cli/`, docs/cli-agents.md) | `lib/openai.ts`, `lib/anthropic.ts`, `lib/openrouter.ts`; each agent's model picks the provider, the computer picks the route (plan or key). Optional — features degrade without keys. |
@@ -101,7 +101,7 @@ app/
       page.tsx            Overview.
       actions.ts          Workspace-wide reads: getTeamStatusAction (live team), getNotificationsAction,
                           markNotificationsReadAction.
-      board/ ai-team/ brain/ pull-requests/ metrics/ activity/   One page.tsx per sidebar section.
+      board/ ai-team/ pull-requests/ metrics/ activity/   One page.tsx per sidebar section.
       ai-team/actions.ts  saveAgentAction, generateAgentAction, setAgentSkillAction
                           (auth + validation).
       board/actions.ts    createCardAction, updateCardAction, moveCardsAction, removeCardAction, runCardAction,
@@ -110,11 +110,6 @@ app/
                           uploadCardReferenceAction (one file per call) / addCardLinkAction (captures a link) /
                           removeCardReferenceAction (auth + validation).
       pull-requests/actions.ts  mergePullRequestAction (manual merge, via mergeManually).
-      brain/actions.ts    saveNoteAction (create/edit, owner's place only), setNoteStatusAction, deleteNoteAction,
-                          saveMemoryModeAction; signals: answerRejectionAction, dismissRejectionAction, rememberAction
-                          (also used by the board and Pull Requests), deleteSignalAction; librarian:
-                          runLibrarianAction, acceptProposalAction, editProposalAction, rejectProposalAction,
-                          openMemoryPullRequestAction, refreshMemoryPullRequestsAction (auth + validation + scan).
       settings/           Your account: GitHub identity + Sign out (#account), AI (#ai: "Plans on this computer" when running locally —
                           Claude Code switch, sign-in, confirmed account, plan-limit choice — then API keys for every
                           project, then Models (updated when, Refresh models), then "This workspace only": automatic
@@ -165,15 +160,6 @@ components/
                           search/filter, tested), skill-upload-button (the dialog), skill-upload (choose → inspect → confirm → install → Done, in a
                           dialog), skill-badges (SkillBadges, SkillScanChip,
                           SkillAgents, agentOf), skill-findings, agent-checkboxes ("Assign to" the four agents).
-  brain/                  The Brain page: brain-view (markup; the page only loads data), repo-notes (mode repo: read-only
-                          notes + SkippedList), note-library (notes in the database: create/edit/switch off/delete),
-                          note-editor (NoteDialog: the form, scan findings), note-row, block-preview ("What agents get"),
-                          memory-mode-form (Settings: repo / local / off, learn automatically), signal-activity (Activity:
-                          the signals) + signal-delete-button + signal-icons, rejection-prompt (the "Why was this
-                          rejected?" strip and dialog, on board cards and Pull Requests), remember-dialog ("Remember this",
-                          card menu and agent log), signal-form-parts (radio chips, refused findings), librarian-card
-                          (Learn now, first memory, last run), proposal-inbox + proposal-card + proposal-edit-dialog
-                          (accept / reject / the memory pull request), check-row.
   dashboard/              Overview sections: stat-tile, upcoming-tasks, team-status (AI team card, live), recent-activity,
                           agent-avatar (AgentAvatar, UserInitial, AGENT_TONE_CLASS), activity-kind (ACTIVITY_KIND,
                           ActivityAvatar).
@@ -238,16 +224,6 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   skill-runtime.ts        Pure: skillsPromptBlock (always vs on demand), rankSkillFiles + formatSearchResults, pageSkillFile.
   skill-install.ts        inspectSkillUpload (rules → AI review, sealed token) / installSkillUpload, setAgentSkill,
                           setSkillAssignments, deleteUploadedSkill; every change is logged on the affected agents.
-  memory-config.ts        The Brain's vocabulary, pure and client-safe (docs/brain-plan.md): modes, types, limits, MemoryNote,
-                          parseNoteFile / serializeNote / validateNote, visibleNotes (THE rule for which notes an agent
-                          may see), globMatches + rankNotes (lexical, path boost), buildMemoryBlock / memoryPromptBlock
-                          (the byte-stable Memory block). Tested.
-  memory-scan.ts          Pure: scanMemoryNote (deterministic security rules for a note; critical findings block), blocksNote.
-  memory-loader.ts        Pure apart from a reader: loadRepoNotes (.techteam/memory/ through a RepoReader: skipped files with
-                          reasons), repoMemoryCache (~60 s, re-reads when the branch head moved). Tested on a fake repository.
-  memory.ts               Server: loadMemory / loadAgentMemory (repo files, rows, the owner's notes; scan again at load;
-                          visibleNotes), searchMemory / readMemory (the two tools), owner CRUD for rows (create/update/
-                          setMemoryNoteStatus/delete), loadOwnerNotes, getMemoryMode.
   verify-config.ts        Verify commands, pure and client-safe: VerifyCommand, limits, parseVerifyCommands (server-side validation),
                           defaultVerifyCommands / detectVerifyCommands (typecheck, lint, tests, build from package.json), hasVerifyCommands. Tested.
   sandbox/                Agent sandboxes (docs/sandbox.md). config.ts: pure, client-safe (commands, detectCommands,
@@ -298,29 +274,9 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           drizzle.config.ts and scripts/local-db.mjs. local-stack-config.mjs: start:local's ports, the
                           pinned Inngest version and the build decision.
   db-errors.ts            Pure: isUniqueViolation (createRun's one-run-per-card guard).
-  memory-signals.ts       Brain signals (docs/brain-plan.md part B), pure and client-safe: kinds, rejection reasons,
-                          rework causes, limits, the builders (capped, scanned, dedupe key, trusted flag), the Lead's
-                          lessons (LESSONS_SCHEMA, parseLessons), shouldAskWhyRejected, signalsToPrune. Tested.
-  memory-signals-store.ts Writing and reading them (never throws): record*Signal, askWhyRejected / answerRejection /
-                          dismissRejection / getPendingRejections, rememberNote, listSignals, deleteSignal. Tested.
-  memory-proposals.ts     The librarian's vocabulary, pure and client-safe (docs/brain-plan.md part C): proposal kinds,
-                          statuses, limits, learnDecision, deliveryOf, parseLibrarianRequest, currentLibrarianState.
-  memory-hash.ts          noteHash, noteVersion, proposalHash (node:crypto).
-  librarian.ts            Pure: what the model sees (selectSignals / selectNotes, prompts, data block), the strict
-                          schemas, validateLearning / validateBootstrap / checkProposalNote, and rememberedProposals (the
-                          only global proposals: the owner's words, without a model). Tested.
-  librarian-simulated.ts  AGENTS_SIMULATED=true: the scripted librarian and bootstrap (same checks). Tested.
-  memory-bootstrap.ts     Pure apart from a reader: the fixed list of repository files a bootstrap reads, capped. Tested.
-  librarian-run.ts        Server: librarianAccess (Lead, API key), requestLibrarianRun, runLibrarian (learn and
-                          bootstrap, cost on the Lead, state on the workspace). Tested.
-  librarian-request.ts    The two events and requestLearning / sendLibrarianEvent (never throw).
-  memory-files.ts         Pure: the memory pull request's path guard (isMemoryFilePath, memoryTreeEntries), branch and
-                          file names, planMemoryCommit, title and body. Tested.
-  memory-proposals-store.ts Server: listProposals, accept / edit / reject, openMemoryPullRequest,
-                          refreshMemoryPullRequests. Tested.
   agent-ai.ts             Config AI (OpenAI if configured, else Anthropic, else OpenRouter): generateAgentConfig() (repo-aware, sandbox-aware instructions),
                           reviewSkillWithAI() (upload review + type/load/roles), structuredReply (one
-                          strict-schema call on a tier; also the librarian's), isConfigAIAvailable().
+                          strict-schema call on a tier), isConfigAIAvailable().
   openai.ts               OpenAI client (null without a key), responseCostMicros().
   anthropic.ts            Anthropic client (null without a key), messageCostMicros(), toClaudeSchema().
   openrouter.ts           OpenRouter client (Chat Completions), OPENROUTER_ROUTING (hosts that keep no data, support tools,
@@ -430,8 +386,6 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           lib/run-recovery-config.ts: isStaleRun, 30 min without a sign of life, never `waiting`,
                           needs_info or awaiting_merge). Tested. Then `sweepRunWorktrees` removes the git worktrees of
                           runs that aren't active any more (only under `<data dir>/worktrees/`).
-  inngest/memory-librarian.ts memoryLibrarianAuto (debounces `memory/learn.auto`, 3 min) and memoryLibrarian
-                          (`memory/learn.requested`, one per workspace, no retries).
   setup-status.ts / setup.ts  The "Get started" checklist: pure steps (setupSteps) + the server facts (getSetupStatus:
                           account or env key, plan route, simulated); shown by components/dashboard/setup-checklist.tsx on
                           the Overview and, with no workspace yet, on /workspaces/new.
@@ -441,7 +395,9 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   notifications.ts        Header bell: notify() (never throws), listNotifications, markNotificationsRead, agentLogHref.
   workspace-icons.ts      Selectable icon set (shared client/server).
   utils.ts                cn(), initials().
-db/                       Drizzle client (index.ts) and schema (schema.ts).
+db/                       Drizzle client (index.ts) and schema (schema.ts). The tables `memory_notes`, `memory_signals` and `memory_proposals`, the
+                          `workspaces.memory_*` columns and `pull_requests.rejection_prompt` are unused (the Brain was removed in the
+                          restructure, docs/improvement-plan.md): kept only because the dev database is shared, dropped in a later migration.
 drizzle/                  Generated SQL migrations + snapshots. 0000_baseline = the whole schema as of 2026-11. Never hand-edit
                           a migration that has been applied anywhere; add a new one.
 test/                     server-only.ts (stand-in for unit tests), zip.ts (tiny ZIP writer for skill tests). Tests live
@@ -903,10 +859,10 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     (closest viewport, light and dark; a clear mismatch is a test fail).
   - **Tools come from the stage** (`toolsFor` in `lib/agent-tools.ts`): there are no per-agent permissions. Every stage
     reads the repository; the Builder writes and merges in its local worktree; Testing and Review get the
-    diff and the checks; the environment adds the rest (sandbox, previews, references, notes, skills). Adding a
+    diff and the checks; the environment adds the rest (sandbox, previews, references, skills). Adding a
     capability = a tool given to a stage there, not a prompt instruction. ("Skills" are knowledge, not capabilities: see
     Agent skills below.) The limits are the environment's: agents never write `.github/workflows/`, `.env*` (except
-    `.env.example`) or `.git/`, `.techteam/` (the Brain's notes); manifests change only where `dependenciesAllowed` (the
+    `.env.example`) or `.git/`, `.techteam/` (reserved for the owner's own notes); manifests change only where `dependenciesAllowed` (the
     Builder with the sandbox on, which also gives it `add_dependency`). The rules live in `lib/repo-paths.ts`
     and apply to merge resolutions too. Tool output is untrusted data — the stage protocol in `systemPrompt` says so.
   - **The Builder's working copy** (`lib/git-workspace.ts`, [`docs/sandbox.md`](docs/sandbox.md#the-developers-working-copy)):
@@ -1035,54 +991,6 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     re-enables it. Every change logs on the agent (`skill-install.ts`). Built-ins can't be deleted. `agents.skills`
     is the old **permissions** column (`permissions` in Drizzle), unused now: don't rename or drop it while the dev
     database is shared with older branches.
-- **Brain** (`/dashboard/[id]/brain`, [`docs/brain-plan.md`](docs/brain-plan.md); parts A to C): notes agents read before they work, like
-  skills **reference data, never executed and never instructions**, the signals it learns from and the librarian's proposals. Rules:
-  - **Notes are untrusted text.** Every note (a repository file in mode `repo`, a row otherwise) goes through `parseNoteFile` /
-    `validateNote` and `scanMemoryNote` on save **and at load time**; a critical finding or an invalid file is skipped and
-    counted, never an error for a run. A note can never add a tool, and the operating protocol says so.
-  - **Isolation lives in `visibleNotes`** (`lib/memory-config.ts`): a workspace's agents see that workspace's project notes and
-    its owner's global notes, nothing else. Every read path (loader, prompt block, `search_memory`, `read_memory`) goes
-    through it; never query `memory_notes` for an agent any other way. Server actions touch a row only in the owner's place.
-  - **Modes** (`workspaces.memory_mode`): `repo` reads `.techteam/memory/conventions.md` (the always-loaded core) and
-    `notes/*.md` from the default branch with the owner's token (`lib/memory-loader.ts`, cached ~60 s); `local` reads
-    `memory_notes` rows of the workspace; `off` loads nothing, not even the owner's notes. `.techteam/` stays in
-    `PROTECTED_PATHS` (no agent write tool or merge resolution can touch it): only the memory pull request writes there.
-  - **The Memory block is pinned per stage** in `LoopState.memoryBlock` (first turn), like the model, so the system prompt is
-    byte-identical across turns; it sits after the skills block (`buildMemoryBlock`: project core ≤ 2,000 characters, then the
-    owner's ≤ 1,000, whole notes, fixed order). `search_memory` / `read_memory` are read-only, offered in every stage when notes
-    exist, listed in `READ_TOOLS`, logged by key. New limits live in `lib/memory-config.ts` only.
-  - Brain actions need the same care as other forms: field errors per field, the scan's findings returned for the dialog.
-  - **Signals never throw into a run, a sync or an action** (`lib/memory-signals-store.ts`): every writer catches, warns
-    once with the database's message (never the query or the text) and returns; add new sources through it, with a builder
-    in `lib/memory-signals.ts` (capped, scanned, a dedupe key so a retried step or a second sync adds nothing, and
-    `trusted` only for words the owner typed in the app). Nothing the scan refuses is stored. **Agents get no tool that
-    reads signals.**
-  - **With memory `off`, nothing is collected or asked on its own** (`collectsSignals` in `lib/memory-signals.ts`, the
-    one rule; a new automatic source checks it): pending questions are hidden, not rewritten. **Remember this** doesn't:
-    it is the owner's own action.
-  - Sources, one hook each: `closeWithoutMerge` → `askWhyRejected` (`shouldAskWhyRejected`: never for a merged or
-    replaced pull request; `pull_requests.rejection_prompt` makes it once), `answerAnalyst` and **Remember this**. Since
-    the four-agent team the pipeline records no rework or lessons signals (the Lead is retired and the Brain is being
-    removed). Failure signals aren't recorded yet.
-  - **The librarian's model has no tools and no write access**: one structured call (`structuredReply`, request knobs only from
-    `agent-request-params.ts`) on the Lead's pause and budget, API keys only, fast tier to learn and balanced to
-    bootstrap, never a model id in code. Its answer is believed in nothing: `lib/librarian.ts` checks cited signals,
-    targets (project notes it was shown), validation, the scan, dedupe (notes, waiting and rejected proposals) and
-    computes `untrusted_origin`. Signals are consumed only in the transaction that saves the proposals of a successful
-    step. A new rule goes there with a test, and in the simulated librarian's path too (it passes the same checks).
-  - **The model never writes the owner's global memory.** Its schema has no scope and the server refuses one. Global
-    proposals come only from `rememberedProposals`: each trusted "Remember this" for everything (`asksForEverything`),
-    verbatim, never sent to a model, proposed at the start of a learning run before the key, pause and budget checks.
-    Don't add another source of global proposals (promotion, part D, needs its own rules).
-  - **Requests never throw** (`requestLearning`, after a merge, a close, a rejection reason or Remember this): memory off
-    or `memory_auto_learn` off sends nothing; automatic runs are debounced (`memory-librarian-auto`), one per workspace.
-    Unit tests must mock `@/lib/inngest/client`: the real one posts to whatever Dev Server runs on the computer.
-  - **Delivery**: every proposal query names workspace and owner. Accepting re-validates and re-scans, refuses a changed
-    target (superseded) and needs the confirmation for untrusted ones, in one transaction. The repository is written only
-    by `openMemoryPullRequest` (the owner's click): paths only through `memoryTreeEntries` (the guard, in
-    `lib/memory-files.ts`), commits fast-forward on `agent/memory-*`, never merged by TechTeam, never in `pull_requests`.
-    Text posted to GitHub goes in code spans or blocks, and signals are cited by reference, not quoted.
-  - Timestamps shown to the owner are written with `new Date()` (the columns' `defaultNow()` reads back shifted).
 - **Pull Requests** (`/dashboard/[id]/pull-requests`): the page calls `refreshOpenPullRequests` (picks up merges/closes
   made on GitHub), then renders `PullRequestsView`: Tests, Review (the Reviewer's decision) and risk chips. **Merge**
   only for PRs whose tests passed and the Reviewer approved.

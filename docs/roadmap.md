@@ -136,7 +136,9 @@ TechTeam runs on the owner's computer with nothing remote but GitHub and the mod
 - The final cleanup migration `0020` (drops the unused Switch, auth-id and workspace-key schema; done), and trying the
   local mode on Linux and macOS by hand.
 
-### v0.11 — Brain
+### v0.11 — Brain (removed)
+Built, then removed in the restructure ([improvement-plan.md](improvement-plan.md)); the notes below are history.
+
 - A memory every agent reads before working: repository conventions, decisions, what earlier cards and rejected pull
   requests taught, plus the owner's own preferences across projects. A project's notes are Markdown in its repository
   (`.techteam/memory/`); agents only **propose**, in a separate pull request or an inbox. Plan, decisions, security rules

@@ -4,8 +4,7 @@
  */
 
 // Files no agent may write: CI definitions (could exfiltrate secrets), env files (.env.example is fine), git internals,
-// and the Brain's memory (.techteam/: notes steer every agent, so they change only by the owner or, in a later version,
-// through the dedicated memory pull request, never inside a card's change).
+// and .techteam/ (reserved for the owner's own notes; the Brain that read it was removed, but agents still never write there).
 export const PROTECTED_PATHS = [/^\.github\/workflows\//, /(^|\/)\.env(\.(?!example$)[^/]*)?$/, /(^|\/)\.git\//, /^\.techteam\//];
 
 // Dependency manifests and lockfiles change only where dependencies may change: the Developer with the sandbox on
@@ -34,7 +33,7 @@ export function cleanRepoPath(path: unknown) {
  * dependency manifests (the Developer with the sandbox on).
  */
 export function pathWriteRefusal(path: string, dependencies: boolean) {
-  if (isProtectedPath(path)) return `Refused: ${path} is protected (CI workflows, env files, git internals and the Brain's memory folder can't be changed by agents).`;
+  if (isProtectedPath(path)) return `Refused: ${path} is protected (CI workflows, env files, git internals and the reserved .techteam/ folder can't be changed by agents).`;
   if (isManifestPath(path) && !dependencies) {
     return `Refused: ${path} is a dependency manifest, and dependencies change only when the workspace's sandbox is on. Solve it without new dependencies, or explain in your result that a dependency is needed.`;
   }

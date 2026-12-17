@@ -86,6 +86,7 @@ export const TOOL_LABEL: Record<string, string> = {
   get_checks: "Checked CI",
   search_skill: "Searched skill",
   read_skill: "Read skill",
+  // search_memory / read_memory: tools of the removed Brain, kept so older agent logs still render.
   search_memory: "Searched memory",
   read_memory: "Read memory",
   list_references: "Listed references",

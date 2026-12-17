@@ -8,6 +8,15 @@ heading. See [Releasing](docs/roadmap.md#releasing).
 
 ## [Unreleased]
 
+### Removed
+- **The Brain** (project memory): the Brain page and its sidebar entry, notes, signals, the librarian and its
+  proposals, **Remember this** (card menu and agent log), the "Why was this rejected?" question, the memory settings,
+  the `memory-librarian` Inngest functions, the agents' `search_memory` / `read_memory` tools and Memory block, and the
+  GitHub helpers only the memory pull request used. Agents still never write `.techteam/`. The tables
+  (`memory_notes`, `memory_signals`, `memory_proposals`), the `workspaces.memory_*` columns and
+  `pull_requests.rejection_prompt` stay unused in the schema until a later migration drops them; older activity and
+  agent-log rows still render.
+
 ### Changed
 - **A team of four: Planner, Builder, Tester, Reviewer** (docs/improvement-plan.md part 1). The pipeline is now
   Planner → Builder → CI gate → Tester → Reviewer → merge; the Tester runs **before** the Reviewer. The stored keys stay

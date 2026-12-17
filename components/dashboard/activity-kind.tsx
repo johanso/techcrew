@@ -37,6 +37,7 @@ export const ACTIVITY_KIND: Record<ActivityKind, { icon: LucideIcon; tone: strin
   task_run: { icon: CpuIcon, tone: "text-action" },
   pull_request: { icon: GitPullRequestIcon, tone: "text-brand-emphasis" },
   issue_filed: { icon: BugIcon, tone: "text-error" },
+  // No longer produced (the Brain was removed); kept so older feed rows still render.
   memory: { icon: BrainIcon, tone: "text-brand-emphasis" },
 };
 

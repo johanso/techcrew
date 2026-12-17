@@ -6,8 +6,6 @@ import type { AnalystBrief, LeadDecision, ReviewReport, ReviewerReport, ReworkCa
 import type { SkillScan } from "@/lib/agent-skills-config";
 import type { RunWaiting } from "@/lib/cli-agents-config";
 import type { CiResult } from "@/lib/ci-gate";
-import type { LibrarianState, ProposalEvidence, ProposalNote, ProposalTarget } from "@/lib/memory-proposals";
-import type { RejectionPromptState, SignalPayload } from "@/lib/memory-signals";
 import type { Effort, ModelPricing } from "@/lib/model-catalog-config";
 import type { RunPreview, StoredSandboxCommands } from "@/lib/sandbox/config";
 import type { VerifyCommand } from "@/lib/verify-config";
@@ -94,6 +92,7 @@ export const workspaces = pgTable(
     verifyCommands: jsonb("verify_commands").$type<VerifyCommand[]>(),
     // Settings → Sandbox → Previews: each agent PR gets a preview on SANDBOX_PREVIEW_DOMAIN that the Tester can browse.
     sandboxPreview: boolean("sandbox_preview").default(false).notNull(),
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     // Brain → Settings: where the project's memory lives ("repo" | "local" | "off", MEMORY_MODES). `repo`: files under
     // .techteam/memory/ in the repository; `local`: memory_notes rows of this workspace; `off`: no memory at all.
     memoryMode: text("memory_mode").default("repo").notNull(),
@@ -103,7 +102,7 @@ export const workspaces = pgTable(
     // "Remember this"). Off: only "Learn now". Nothing runs in memory mode `off`.
     memoryAutoLearn: boolean("memory_auto_learn").default(true).notNull(),
     // The librarian's run in progress, or how the last one ended. Null: it never ran.
-    memoryLibrarian: jsonb("memory_librarian").$type<LibrarianState>(),
+    memoryLibrarian: jsonb("memory_librarian").$type<unknown>(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -616,9 +615,10 @@ export const pullRequests = pgTable(
     mergeError: text("merge_error"),
     // Card the tester filed for a failed merge.
     followUpTaskId: integer("follow_up_task_id").references(() => tasks.id, { onDelete: "set null" }),
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     // Closed without merging: what became of the question "Why was this rejected?" (REJECTION_PROMPTS in
     // lib/memory-signals.ts: "pending" | "answered" | "dismissed"). Null: never asked. Once set, never asked again.
-    rejectionPrompt: text("rejection_prompt").$type<RejectionPromptState>(),
+    rejectionPrompt: text("rejection_prompt").$type<"pending" | "answered" | "dismissed">(),
     mergedAt: timestamp("merged_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -693,6 +693,7 @@ export type ModelCatalogRow = typeof modelCatalog.$inferSelect;
  * truth and this table holds only the global notes. A note is a short Markdown summary (at most 2,000 characters) that
  * agents read as reference data; never file contents or secrets. Tables here hold no secrets, so backups include it.
  */
+// Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
 export const memoryNotes = pgTable(
   "memory_notes",
   {
@@ -741,6 +742,7 @@ export type MemoryNoteRow = typeof memoryNotes.$inferSelect;
  * in the app; the texts are capped and scanned and hold no secrets, so backups include it. At most 500 per workspace.
  * Cards are only marked removed, never deleted, so `task_id` keeps pointing at a removed card.
  */
+// Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
 export const memorySignals = pgTable(
   "memory_signals",
   {
@@ -755,7 +757,7 @@ export const memorySignals = pgTable(
     runId: integer("run_id").references(() => agentRuns.id, { onDelete: "set null" }),
     prNumber: integer("pr_number"),
     taskId: integer("task_id").references(() => tasks.id, { onDelete: "set null" }),
-    payload: jsonb("payload").$type<SignalPayload>().notNull(),
+    payload: jsonb("payload").$type<unknown>().notNull(),
     trusted: boolean("trusted").notNull().default(false),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     // When a successful librarian run used it. Null: not yet.
@@ -775,6 +777,7 @@ export type MemorySignalRow = typeof memorySignals.$inferSelect;
  * go to the repository in the memory pull request. The texts are validated and scanned and hold no secrets, so backups
  * include it. Decided rows stay: a rejected proposal isn't made again.
  */
+// Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
 export const memoryProposals = pgTable(
   "memory_proposals",
   {
@@ -793,12 +796,12 @@ export const memoryProposals = pgTable(
     // Update and retire: the note it changes (`project/<name>`, `global/<name>-<id>`) …
     targetKey: text("target_key"),
     // … and that note as it was when proposed. A note that changed since then makes the proposal "superseded".
-    target: jsonb("target").$type<ProposalTarget>(),
+    target: jsonb("target").$type<unknown>(),
     // The proposed note; null for retire. The owner may edit it before accepting.
-    note: jsonb("note").$type<ProposalNote>(),
+    note: jsonb("note").$type<unknown>(),
     rationale: text("rationale").notNull(),
     // What it is based on: signals (copied, they can be deleted) or the repository's files.
-    evidence: jsonb("evidence").$type<ProposalEvidence[]>().notNull(),
+    evidence: jsonb("evidence").$type<unknown[]>().notNull(),
     // True when nothing in the evidence was typed by the owner: delivering it needs an explicit confirmation.
     untrustedOrigin: boolean("untrusted_origin").notNull(),
     // "agent" (learned from signals) | "bootstrap" (built from the repository): the note's origin when accepted.

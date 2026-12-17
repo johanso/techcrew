@@ -306,55 +306,6 @@ export async function getRepoFile(token: string, fullName: string, path: string,
   }
 }
 
-/** Stores a text file as a blob in the repository (not yet in any commit) and returns its sha. */
-export async function createBlob(token: string, fullName: string, content: string) {
-  const blob = await githubRequest<{ sha: string }>(token, `/repos/${fullName}/git/blobs`, {
-    method: "POST",
-    body: { content: Buffer.from(content, "utf8").toString("base64"), encoding: "base64" },
-  });
-  return blob.sha;
-}
-
-/** A commit's tree and parents. */
-export async function getCommit(token: string, fullName: string, sha: string) {
-  const commit = await githubRequest<{ sha: string; tree: { sha: string }; parents: { sha: string }[] }>(token, `/repos/${fullName}/git/commits/${sha}`);
-  return { sha: commit.sha, treeSha: commit.tree.sha, parents: commit.parents.map((parent) => parent.sha) };
-}
-
-/** The entries directly inside one tree (not recursive), so never cut short. */
-export async function getTreeLevel(token: string, fullName: string, treeSha: string) {
-  const tree = await githubRequest<{ tree: { path: string; mode: string; type: string; sha: string }[] }>(token, `/repos/${fullName}/git/trees/${treeSha}`);
-  return tree.tree.map((entry) => ({ name: entry.path, mode: entry.mode, type: entry.type, sha: entry.sha }));
-}
-
-type NewCommit = {
-  baseTreeSha: string;
-  entries: { path: string; mode: string; type: "blob" | "commit"; sha: string | null }[];
-  parents: string[];
-  message: string;
-};
-
-/** A commit with a tree built on `baseTreeSha` (entries with sha null delete their path). No branch moves. */
-export async function createCommit(token: string, fullName: string, input: NewCommit) {
-  const tree = await githubRequest<{ sha: string }>(token, `/repos/${fullName}/git/trees`, {
-    method: "POST",
-    body: { base_tree: input.baseTreeSha, tree: input.entries },
-  });
-  const commit = await githubRequest<{ sha: string }>(token, `/repos/${fullName}/git/commits`, {
-    method: "POST",
-    body: { message: input.message, tree: tree.sha, parents: input.parents },
-  });
-  return commit.sha;
-}
-
-/**
- * Moves `branch` to a commit, forward only: if the branch moved past the commit's parent meanwhile, GitHub answers 422
- * and the branch stays where it is.
- */
-export async function fastForwardBranch(token: string, fullName: string, branch: string, sha: string) {
-  await githubRequest(token, `/repos/${fullName}/git/refs/heads/${encodePath(branch)}`, { method: "PATCH", body: { sha, force: false } });
-}
-
 export async function deleteBranch(token: string, fullName: string, branch: string) {
   await githubRequest(token, `/repos/${fullName}/git/refs/heads/${encodePath(branch)}`, { method: "DELETE" });
 }

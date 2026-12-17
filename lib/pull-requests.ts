@@ -8,9 +8,6 @@ import { createRun, finishRun, placeTask, replaceWaitingRuns, runningPreviewUrl 
 import { getAgentRow, logAgentActivity, taskKeyPrefix } from "@/lib/agents";
 import { createAgentTask } from "@/lib/board";
 import { GithubError, getCommitChecks, getGithubToken, getPullRequest, mergePullRequest } from "@/lib/github";
-import { requestLearning } from "@/lib/librarian-request";
-import { collectsSignals } from "@/lib/memory-signals";
-import { askWhyRejected } from "@/lib/memory-signals-store";
 import { pickContinuedPullRequest } from "@/lib/pull-request-continuation";
 import { notify } from "@/lib/notifications";
 import { stopPullRequestPreviews } from "@/lib/sandbox/preview";
@@ -107,16 +104,13 @@ async function completeMerge(workspace: PrWorkspace, pr: PullRequestRow) {
       taskId: pr.taskId,
     });
   }
-  await requestLearning(workspace.id);
 }
 
 /**
- * A pull request closed on GitHub without merging (TechTeam never closes one itself): its run ends, and the owner is
- * asked why once, unless another pull request already took its place (askWhyRejected).
+ * A pull request closed on GitHub without merging (TechTeam never closes one itself): its run ends.
  */
 async function closeWithoutMerge(pr: PullRequestRow) {
   await db.update(pullRequests).set({ state: "closed", updatedAt: new Date() }).where(eq(pullRequests.id, pr.id));
-  await askWhyRejected(pr.id);
   await stopPullRequestPreviews(pr.workspaceId, pr.number, "The pull request was closed.");
   if (pr.runId) {
     const [run] = await db.select({ status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, pr.runId));
@@ -124,7 +118,6 @@ async function closeWithoutMerge(pr: PullRequestRow) {
       await finishRun(pr.runId, "failed", "The pull request was closed on GitHub without merging.");
     }
   }
-  await requestLearning(pr.workspaceId);
 }
 
 /**
@@ -344,8 +337,6 @@ export type PullRequestView = {
   mergeError: string | null;
   /** Merge is offered once the tests passed and the Reviewer approved. */
   canMerge: boolean;
-  /** Closed without merging and the owner hasn't said why (or dismissed the question). Never while memory is off. */
-  askWhyRejected: boolean;
   task: { key: string; title: string } | null;
   runStatus: RunStatus | null;
   /** The public URL of the run's preview while it's running, else null. */
@@ -354,7 +345,7 @@ export type PullRequestView = {
   mergedAt: string | null;
 };
 
-export async function listPullRequests(workspace: Pick<Workspace, "id" | "name" | "memoryMode">): Promise<PullRequestView[]> {
+export async function listPullRequests(workspace: Pick<Workspace, "id" | "name">): Promise<PullRequestView[]> {
   const rows = await db
     .select({ pr: pullRequests, taskNumber: tasks.number, taskTitle: tasks.title, runStatus: agentRuns.status, preview: agentRuns.preview })
     .from(pullRequests)
@@ -377,7 +368,6 @@ export async function listPullRequests(workspace: Pick<Workspace, "id" | "name" 
     testStatus: pr.testStatus as PullRequestView["testStatus"],
     mergeError: pr.mergeError,
     canMerge: pr.state === "open" && pr.reviewStatus === "approved" && pr.testStatus === "passed",
-    askWhyRejected: collectsSignals(workspace.memoryMode) && pr.state === "closed" && pr.mergedAt === null && pr.rejectionPrompt === "pending",
     task: taskNumber !== null && taskTitle !== null ? { key: `${prefix}-${taskNumber}`, title: taskTitle } : null,
     runStatus: (runStatus as RunStatus | null) ?? null,
     previewUrl: pr.state === "open" ? runningPreviewUrl(preview) : null,

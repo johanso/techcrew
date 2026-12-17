@@ -14,15 +14,13 @@ import {
   type TeamAgentKey,
   type AgentProvider,
 } from "@/lib/agent-config";
-import { librarianClaudeEffort, librarianEffort, modelKnobs } from "@/lib/agent-request-params";
 import { AGENT_STAGE, type AgentStage } from "@/lib/agent-run-config";
 import { SKILL_LOADS, SKILL_TYPES, type SkillLoad, type SkillScanFinding, type SkillType } from "@/lib/agent-skills-config";
 import { getAIKeys, type AIKeys } from "@/lib/ai-keys";
 import { anthropicClient, anthropicErrorMessage, messageCostMicros } from "@/lib/anthropic";
 import { getGithubToken, getRepoContext, type RepoContext } from "@/lib/github";
 import { getModelCatalog } from "@/lib/model-catalog";
-import type { LibrarianJob } from "@/lib/memory-proposals";
-import { findModel, type Effort, type ModelTier } from "@/lib/model-catalog-config";
+import { findModel, type ModelTier } from "@/lib/model-catalog-config";
 import { openAIClient, openAIErrorMessage, responseCostMicros } from "@/lib/openai";
 import { OPENROUTER_ROUTING, completionCostMicros, openRouterClient, openRouterErrorMessage } from "@/lib/openrouter";
 import { sandboxAvailable } from "@/lib/sandbox";
@@ -72,22 +70,15 @@ export type StructuredInput = { system: string; user: string; name: string; sche
 /** What a structured call answered: the JSON text (null when there is none), and what it cost either way. */
 export type StructuredReply = { text: string | null; refused: boolean; model: AgentModelId; costMicros: number };
 
-// A librarian job reads far more than a configuration helper, and thinks before it answers.
-const JOB_TIMEOUT_MS = 180_000;
-
 /**
- * One structured (JSON schema) call on a company, without tools. `tier` picks the model from the catalog; `job` is
- * the librarian's, which sets the request's effort and a longer timeout. The caller logs the cost, then reads the text.
+ * One structured (JSON schema) call on a company, without tools. `tier` picks the model from the catalog. The caller logs the cost, then reads the text.
  */
 export async function structuredReply(
   ai: ConfigAI,
   input: StructuredInput,
-  { tier = "balanced", job }: { tier?: ModelTier; job?: LibrarianJob } = {}
+  { tier = "balanced" }: { tier?: ModelTier } = {}
 ): Promise<StructuredReply> {
-  const { model, entry, pricing } = await configModel(ai.provider, tier);
-  const knobs = modelKnobs(model, entry);
-  const effort = job ? librarianEffort(knobs, job) : null;
-  const options = job ? { timeout: JOB_TIMEOUT_MS } : undefined;
+  const { model, pricing } = await configModel(ai.provider, tier);
 
   if (ai.provider === "openai") {
     const openai = openAIClient(ai.apiKey);
@@ -99,19 +90,12 @@ export async function structuredReply(
       ],
       text: { format: { type: "json_schema", name: input.name, strict: true, schema: input.schema } },
     };
-    let response: OpenAI.Responses.Response;
-    try {
-      response = await openai.responses.create({ ...request, ...(effort ? { reasoning: { effort } } : {}) }, options);
-    } catch (error) {
-      // The effort only saves tokens: a model that rejects it still answers, without it.
-      if (!(effort && error instanceof OpenAI.BadRequestError && error.param?.startsWith("reasoning"))) throw error;
-      response = await openai.responses.create(request, options);
-    }
+    const response = await openai.responses.create(request);
     return { text: response.output_text || null, refused: false, model, costMicros: responseCostMicros(pricing, response.usage) };
   }
 
   if (ai.provider === "openrouter") {
-    const body: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & { provider: typeof OPENROUTER_ROUTING; reasoning?: { effort: Effort } } = {
+    const body: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & { provider: typeof OPENROUTER_ROUTING } = {
       model,
       messages: [
         { role: "system", content: input.system },
@@ -119,24 +103,19 @@ export async function structuredReply(
       ],
       response_format: { type: "json_schema", json_schema: { name: input.name, strict: true, schema: input.schema } },
       provider: OPENROUTER_ROUTING,
-      ...(effort ? { reasoning: { effort } } : {}),
     };
-    const response = await openRouterClient(ai.apiKey).chat.completions.create(body, options);
+    const response = await openRouterClient(ai.apiKey).chat.completions.create(body);
     return { text: response.choices[0]?.message.content || null, refused: false, model, costMicros: completionCostMicros(pricing, response.usage) };
   }
 
   const anthropic = anthropicClient(ai.apiKey);
-  const claude = job ? librarianClaudeEffort(knobs, job) : null;
-  const response = await anthropic.messages.create(
-    {
-      model,
-      max_tokens: 16_000,
-      system: input.system,
-      messages: [{ role: "user", content: input.user }],
-      output_config: { format: { type: "json_schema", schema: input.schema }, ...(claude ? { effort: claude } : {}) },
-    },
-    options
-  );
+  const response = await anthropic.messages.create({
+    model,
+    max_tokens: 16_000,
+    system: input.system,
+    messages: [{ role: "user", content: input.user }],
+    output_config: { format: { type: "json_schema", schema: input.schema } },
+  });
   const block = response.content.find((candidate) => candidate.type === "text");
   const refused = response.stop_reason === "refusal";
   return { text: !refused && block?.type === "text" ? block.text : null, refused, model, costMicros: messageCostMicros(pricing, response.usage) };

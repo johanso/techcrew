@@ -82,7 +82,7 @@ export const AGENT_ACTIVITY_KINDS = [
   "task_run",
   "pull_request",
   "issue_filed",
-  // A librarian run (lib/librarian-run.ts), logged on the Lead, whose budget pays for it.
+  // Only in older rows: the removed Brain's librarian run. Never written now; kept so those rows still render and count.
   "memory",
 ] as const;
 export type AgentActivityKind = (typeof AGENT_ACTIVITY_KINDS)[number];

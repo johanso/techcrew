@@ -12,9 +12,7 @@ Identity is GitHub's: a `users` row is found by its GitHub id (`users.github_use
 - [task_references](#task_references)
 - [agents](#agents)
 - [agent_skills, agent_skill_files, agent_skill_assignments](#agent_skills)
-- [memory_notes](#memory_notes)
-- [memory_signals](#memory_signals)
-- [memory_proposals](#memory_proposals)
+- [Unused tables and columns](#unused-tables-and-columns)
 - [agent_activity](#agent_activity)
 - [agent_runs](#agent_runs)
 - [agent_run_messages](#agent_run_messages)
@@ -55,13 +53,6 @@ erDiagram
     agent_skills ||--o{ agent_skill_assignments : "used by"
     agents ||--o{ agent_skill_assignments : "has on/off"
     users |o--o{ agent_skills : "uploaded (nullable)"
-    users ||--o{ memory_notes : "owner's notes"
-    workspaces |o--o{ memory_notes : "a project's notes (null = global)"
-    workspaces ||--o{ memory_signals : "what to learn from"
-    agent_runs |o--o{ memory_signals : "from (nullable)"
-    tasks |o--o{ memory_signals : "about (nullable)"
-    users ||--o{ memory_proposals : "waits for the owner"
-    workspaces ||--o{ memory_proposals : "learned in"
 
     users {
         serial id PK
@@ -174,7 +165,7 @@ erDiagram
 
 Every foreign key to `users` / `workspaces` is `ON DELETE CASCADE`, as are `agent_runs.task_id` and the skill tables'
 foreign keys to `agent_skills` / `agents`. `SET NULL`: `agent_skills.created_by_id`, `tasks.created_by_id`, `agent_activity.task_id`, `agent_runs.created_by_id`, `pull_requests.task_id` / `run_id` /
-`follow_up_task_id`, `memory_signals.run_id` / `task_id`.
+`follow_up_task_id`.
 
 ## users
 
@@ -236,10 +227,6 @@ A workspace is bound to **exactly one** GitHub repository, chosen at creation. O
 | `sandbox_enabled` | boolean | no | Default `false`. Settings → Sandbox: the Builder and the Tester get the sandbox tools, the Builder `add_dependency` (migration 0009). |
 | `verify_commands` | jsonb | yes | Settings → Checks: the ordered `[{ label, command }]` agents run to prove a change works (`lib/verify-config.ts`: at most 10, one line each). Prefilled from `package.json` scripts when the workspace is created; null = not set up. Automatic merge modes need at least one (`mergeDecision`). |
 | `sandbox_commands` | jsonb | yes | `{ install, test, build }` (each a command or null), saved with the switch, prefilled from `package.json`. See [sandbox.md](sandbox.md). |
-| `memory_mode` | text | no | Default `repo` (migration 0021). Brain → Settings (`MEMORY_MODES`): where the project's memory lives: `repo` (files under `.techteam/memory/` in the repository), `local` (`memory_notes` rows of this workspace) or `off` (agents get no memory, not even the owner's). Unknown values read as `repo`. |
-| `memory_bootstrapped_at` | timestamp | yes | When the Brain was last built from the repository (a successful bootstrap; null = never). Written by the app. |
-| `memory_auto_learn` | boolean | no | Default `true` (migration 0023). Brain → Settings → **Learn automatically**: the librarian runs on its own after merges, rejections and **Remember this**. |
-| `memory_librarian` | jsonb | yes | The librarian's run asked for or going, or how the last one ended (`LibrarianState`: `state` queued \| running \| done \| failed, `job` learn \| bootstrap, `trigger` auto \| manual, `at`, `message`, `proposals`, `costMicros`). A queued state older than 10 minutes or a running one older than 15 reads as failed. |
 | `created_at`, `updated_at` | timestamp | no | |
 
 The repository metadata is captured once. If the repo is renamed or its default branch changes on GitHub, these
@@ -384,89 +371,16 @@ validated; **unique with `skill_id`**), `content` (text), `title` and `summary` 
 off keeps the row with `enabled = false`, so `ensureBuiltinSkills` (which only inserts missing rows for a built-in's
 default roles) never turns it back on.
 
-## memory_notes
+## Unused tables and columns
 
-The Brain's notes that live in the database ([brain-plan.md](brain-plan.md), migration `0021_brain_notes`): the owner's
-**global** notes (`workspace_id` null: every project of theirs reads them) and, in memory mode `local`, a project's
-notes. In mode `repo` the repository's files are the truth and only the global notes are rows. A note is a short summary
-(body ≤ 2,000 characters), never file contents or secrets. No secret column: backups include the table (it is
-exported by the schema-driven [backup registry](../lib/backup/registry.mjs), and `registry.test.ts` pins it).
+The Brain (project memory) was removed in the restructure ([improvement-plan.md](improvement-plan.md); history in
+[brain-plan.md](brain-plan.md)). Nothing reads or writes these any more; they stay in `db/schema.ts` only because the
+owner's development database is shared with `main`, and a later migration drops them. Backups still include them.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | serial | no | | Primary key. |
-| `user_id` | integer | no | | → `users.id`, cascade. The owner. Every query is scoped by it. |
-| `workspace_id` | integer | yes | | → `workspaces.id`, cascade. Null for a global note. Indexed. |
-| `scope` | text | no | | `global` \| `project`; global exactly when `workspace_id` is null (`visibleNotes` hides a row where they disagree). |
-| `type` | text | no | | `convention` \| `decision` \| `pitfall` \| `command` \| `preference` \| `lesson`. |
-| `title` | text | no | | ≤ 120 characters, one line. |
-| `body` | text | no | | ≤ 2,000 characters, plain Markdown. |
-| `load` | text | no | | `always` (in every prompt, within the block's caps) \| `on_demand` (found with `search_memory`). |
-| `status` | text | no | `active` | `active` \| `stale` \| `disabled`. Only active notes reach agents. |
-| `paths` | text[] | yes | | Up to 10 globs (`src/**/*.test.ts`): the note ranks higher when the files being worked on match. |
-| `source` | jsonb | no | `{}` | Where it came from: a few short facts (`{ "kind": "owner" }`, or `{ "kind": "proposal", "proposal": 12 }`). |
-| `origin` | text | no | | `owner` \| `agent` \| `bootstrap`. Notes written on the Brain page are `owner`; an accepted proposal keeps its origin (an update leaves the note's). |
-| `content_hash` | text | no | | sha256 of the normalized title and body (`noteHash`). |
-| `created_at`, `updated_at` | timestamp | no | `now()` | |
-
-Indexes: `memory_notes_user_idx` (`user_id`, `scope`), `memory_notes_workspace_idx`, and two partial unique indexes that stop
-the same text twice in one place: `memory_notes_global_unique` (`user_id`, `content_hash` where `workspace_id` is null) and
-`memory_notes_project_unique` (`user_id`, `workspace_id`, `content_hash` where it is not). At most 200 notes per place
-(checked on create).
-
-## memory_signals
-
-What happened that the Brain could learn from ([brain-plan.md](brain-plan.md#how-it-learns), migration
-`0022_brain_signals`): raw material for the librarian, never read by agents. Written only by
-`lib/memory-signals-store.ts` from what `lib/memory-signals.ts` builds: every text capped and passed through the memory
-scanner (a refused text is not stored). No secret column: backups include the table.
-
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | serial | no | | Primary key. |
-| `workspace_id` | integer | no | | → `workspaces.id`, cascade. Every query is scoped by it (the workspace by its owner). |
-| `kind` | text | no | | `pr_rejected` \| `rework` \| `answer` \| `lesson` \| `remember`; `failure` is reserved (nothing records it yet). |
-| `source_key` | text | no | | What it came from. **Unique with `workspace_id` and `kind`**, so a retried step or a second sync adds nothing: `pr:<number>`, `run:<id>:round:<n>:<cause>`, `run:<id>`, `title:<normalized lesson title>`, `note:<hash of the note>`. |
-| `run_id` | integer | yes | | → `agent_runs.id`, `SET NULL`. |
-| `pr_number` | integer | yes | | The GitHub pull request number (not a foreign key). |
-| `task_id` | integer | yes | | → `tasks.id`, `SET NULL`. Cards are only marked removed, so a removed card's signals keep pointing at it. |
-| `payload` | jsonb | no | | `SignalPayload`: `text` (≤ 2,000), and by kind `title` (≤ 120), `context` (the Analyst's question), `reason`, `cause`, `round`, `type`, `evidence` (≤ 500), `scope` (`project` \| `global`). |
-| `trusted` | boolean | no | `false` | True only when `title` / `text` are words the owner typed in the app. `context` and `evidence` are untrusted whatever this says. |
-| `created_at` | timestamp | no | `now()` | Newest first on the Brain page. An owner's input saved again with new words moves up. |
-| `consumed_at` | timestamp | yes | | When a successful librarian run used it, in the same transaction as its proposals. A signal rewritten during the run stays null. |
-
-Indexes: `memory_signals_source_unique` (`workspace_id`, `kind`, `source_key`) and
-`memory_signals_workspace_created_idx` (`workspace_id`, `created_at`). At most **500 per workspace**: after an insert the
-oldest used ones are deleted first, then the oldest (`signalsToPrune`). The owner can delete any of them.
-
-## memory_proposals
-
-The librarian's proposals ([brain-plan.md](brain-plan.md#how-it-learns), migration `0023_brain_proposals`): a change to
-the memory waiting for the owner, or decided. Agents never read it. Written by `lib/librarian-run.ts` (after
-`lib/librarian.ts` checked the model's answer) and decided by `lib/memory-proposals-store.ts`. No secret column: backups
-include the table. Rows are never deleted by the app: a rejected one keeps the same proposal from being made again.
-
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | serial | no | | Primary key. |
-| `user_id` | integer | no | | → `users.id`, cascade. The owner; every query is scoped by it and the workspace. |
-| `workspace_id` | integer | no | | → `workspaces.id`, cascade. Where it was learned, also for a global proposal (which only a **Remember this** for everything makes). |
-| `kind` | text | no | | `add` \| `update` \| `retire`. |
-| `scope` | text | no | | `project` \| `global`. |
-| `target_key` | text | yes | | Update and retire: the note's key (`project/<name>`, `global/<name>-<id>`). |
-| `target` | jsonb | yes | | `{ version, note }`: the target as it was; `version` is a hash of all its fields. A changed note makes the proposal `superseded`. |
-| `note` | jsonb | yes | | The proposed `{ title, type, load, paths, body }` (null for retire). The owner may edit it. |
-| `rationale` | text | no | | ≤ 600 characters, scanned. |
-| `evidence` | jsonb | no | | Copies of the signals cited (`kind`, `signalId`, `trusted`, `summary` ≤ 300, `taskId`, `prNumber`), or `{ kind: "repository", files }`. |
-| `untrusted_origin` | boolean | no | | Computed by the server: no cited signal was typed by the owner (always true for a bootstrap). |
-| `origin` | text | no | | `agent` (learned) \| `bootstrap`. |
-| `content_hash` | text | no | | Hash of what the librarian proposed (not of an edit): kind, scope, target and the note's text (a retirement: the target's version). |
-| `status` | text | no | `pending` | `pending` \| `accepted` \| `in_pr` \| `merged` \| `rejected` \| `superseded`. |
-| `pr_number` | integer | yes | | The memory pull request (not a `pull_requests` row). `in_pr` with null: being sent right now (back to `pending` after 5 minutes). |
-| `created_at`, `updated_at` | timestamp | no | `now()` | Written by the app. |
-
-Indexes: `memory_proposals_workspace_status_idx` (`workspace_id`, `status`), `memory_proposals_user_scope_idx`
-(`user_id`, `scope`).
+- Tables `memory_notes`, `memory_signals`, `memory_proposals` (migrations `0021` to `0023`).
+- `workspaces.memory_mode` (default `repo`), `memory_bootstrapped_at`, `memory_auto_learn` (default `true`),
+  `memory_librarian`.
+- `pull_requests.rejection_prompt`.
 
 ## task_events
 
@@ -648,7 +562,6 @@ Pull requests the Builder opened. One per run; rework rounds push to the same PR
 | `test_status` | text | no | `pending` | `pending`, `passed`, `failed`. |
 | `merge_error` | text | yes | | Why the last merge attempt was blocked; kept when a run takes the PR over (its brief says why), cleared once that run pushes its work and on merge. |
 | `follow_up_task_id` | integer | yes | | → `tasks.id`, `SET NULL`. The Tester's card for a blocked merge (one per PR). Running it continues on this PR; the merge moves it to Done with `task_id`'s card. |
-| `rejection_prompt` | text | yes | | Migration `0022`. The question "Why was this rejected?" about a PR closed without merging: `pending`, `answered` or `dismissed` (`REJECTION_PROMPTS`). Null: never asked. Set once, never asked again. |
 | `merged_at`, `created_at`, `updated_at` | timestamp | yes / no / no | | |
 
 ## Value vocabularies
@@ -662,9 +575,8 @@ Agent ids (`assignee_agent_id`, `agents.key`) are the role keys in `AGENT_KEYS`
 ([`lib/agent-config.ts`](../lib/agent-config.ts)): `analyst`, `developer`, `tester`, `reviewer`, plus the retired `security` and `lead` on older rows. An unknown id renders
 as unassigned. `model` is validated by its shape in `parseAgentConfigInput`
 (`isModelId`), and a new model must be one the catalog offers now (`saveAgentAction`).
-Skill `type`, `load` and `source` values live in [`lib/agent-skills-config.ts`](../lib/agent-skills-config.ts); note `type`,
-`load`, `status`, `origin` and the memory modes in [`lib/memory-config.ts`](../lib/memory-config.ts); signal `kind`, the
-rejection reasons, rework causes, scopes and the question's states in [`lib/memory-signals.ts`](../lib/memory-signals.ts).
+Skill `type`, `load` and `source` values live in [`lib/agent-skills-config.ts`](../lib/agent-skills-config.ts).
+
 
 ## Behaviors worth knowing
 

@@ -8,7 +8,7 @@ const CATEGORIES: { id: SpendCategory; label: string; tone: string }[] = [
   { id: "tasks", label: "Task runs", tone: "bg-brand-emphasis" },
   { id: "configuration", label: "AI drafting", tone: "bg-action" },
   { id: "scans", label: "Skill reviews", tone: "bg-success" },
-  // Only the Lead pays for the librarian: the others don't list it.
+  // Only older rows (the removed Brain's librarian) have this; shown only when there is some.
   { id: "memory", label: "Memory (librarian)", tone: "bg-warning" },
 ];
 

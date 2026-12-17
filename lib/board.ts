@@ -6,7 +6,6 @@ import { db, tasks, workspaces, type Task, type Workspace } from "@/db";
 import type { BoardCardRun } from "@/lib/agent-run-config";
 import { getLatestRuns } from "@/lib/agent-runs";
 import { getAgent, taskKeyPrefix, type AgentId } from "@/lib/agents";
-import { getPendingRejections } from "@/lib/memory-signals-store";
 import { deleteTaskReferences, getReferenceCounts } from "@/lib/references";
 import {
   DESCRIPTION_MAX,
@@ -37,8 +36,7 @@ function toBoardCard(
   task: Task,
   workspace: BoardWorkspace,
   run: BoardCardRun | null = null,
-  references = 0,
-  rejection: BoardCard["rejection"] = null
+  references = 0
 ): BoardCard {
   return {
     id: String(task.id),
@@ -58,23 +56,21 @@ function toBoardCard(
         ? { number: task.githubIssueNumber, url: task.githubIssueUrl, state: task.githubIssueState === "closed" ? "closed" : "open" }
         : null,
     references,
-    rejection,
   };
 }
 
 
 export async function getBoardData(workspace: BoardWorkspace): Promise<BoardData> {
-  const [rows, runs, references, rejections] = await Promise.all([
+  const [rows, runs, references] = await Promise.all([
     db.select().from(tasks).where(onBoard(workspace)).orderBy(asc(tasks.position), asc(tasks.id)),
     getLatestRuns(workspace.id),
     getReferenceCounts(workspace.id),
-    getPendingRejections(workspace.id),
   ]);
 
   const cards: BoardData["cards"] = {};
   const columns = emptyColumns();
   for (const row of rows) {
-    const card = toBoardCard(row, workspace, runs.get(row.id) ?? null, references.get(row.id) ?? 0, rejections.get(row.id) ?? null);
+    const card = toBoardCard(row, workspace, runs.get(row.id) ?? null, references.get(row.id) ?? 0);
     cards[card.id] = card;
     // Rows with an unknown status (e.g. a renamed column) fall back to Todo instead of disappearing.
     columns[isBoardColumnId(row.status) ? row.status : "todo"].push(card.id);
@@ -285,8 +281,8 @@ export async function getBoardCard(workspace: BoardWorkspace, taskId: number) {
     .from(tasks)
     .where(and(eq(tasks.id, taskId), onBoard(workspace)));
   if (!row) return null;
-  const [runs, references, rejections] = await Promise.all([getLatestRuns(workspace.id), getReferenceCounts(workspace.id), getPendingRejections(workspace.id)]);
-  return toBoardCard(row, workspace, runs.get(taskId) ?? null, references.get(taskId) ?? 0, rejections.get(taskId) ?? null);
+  const [runs, references] = await Promise.all([getLatestRuns(workspace.id), getReferenceCounts(workspace.id)]);
+  return toBoardCard(row, workspace, runs.get(taskId) ?? null, references.get(taskId) ?? 0);
 }
 
 /** A card the agents file themselves (e.g. the tester after a failed merge), on top of Todo, on the board only. */

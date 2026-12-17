@@ -114,7 +114,7 @@ the smoke test and the schema cleanup (v0.10). What remains:
    `npm run start:local` running for a few days.
 2. A sandbox that needs no Docker at all (WSL2 + bubblewrap) was considered and dropped for now.
 
-Then v0.11, a project memory (the Brain). Hosting TechTeam for several people is not planned.
+The Brain (v0.11, a project memory) was built and then removed in the restructure. Hosting TechTeam for several people is not planned.
 
 ## History
 

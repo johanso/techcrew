@@ -40,7 +40,7 @@ describe("reconnectHref", () => {
   const params = (href: string) => new URL(href, "http://localhost").searchParams;
 
   it("points a signed-in owner at the sign-in page and back to where they were", () => {
-    expect(reconnectHref("/dashboard/3/brain")).toBe("/sign-in?reconnect=1&next=%2Fdashboard%2F3%2Fbrain");
+    expect(reconnectHref("/dashboard/3/board")).toBe("/sign-in?reconnect=1&next=%2Fdashboard%2F3%2Fboard");
   });
 
   it("encodes the destination, so its own query and hash stay part of it", () => {

@@ -1,3 +1,5 @@
+> Removed in the restructure (docs/improvement-plan.md); kept for history.
+
 # Brain plan (v0.11)
 
 A memory the agents read before they work and learn into, with a person reviewing every change. Plan, decisions, data
