@@ -1060,7 +1060,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
 - **Responsive:** mobile-first; check 375 px width. Stack horizontal groups with `flex-col sm:flex-row`.
 - **Accessibility:** every input has a label (visually hidden with `sr-only` if needed); focus must stay visible (`ring-ring/50`); color is never the only signal (pair with icon or text).
 - **`components/ui/`** is generated shadcn code. Restyle it through tokens in `globals.css` first; edit a primitive only
-  for a design-system-wide visual change (keep its API), and note it here. Current edits: `button.tsx` (outline uses `bg-card`).
+  for a design-system-wide visual change (keep its API), and note it here. Current edits: every primitive imports `cn` from `@/lib/utils` (not the `cn` npm package, removed); `button.tsx` (outline uses `bg-card`).
 
 ## 7. Environment variables
 
