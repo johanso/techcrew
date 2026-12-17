@@ -9,6 +9,36 @@ heading. See [Releasing](docs/roadmap.md#releasing).
 ## [Unreleased]
 
 ### Changed
+- **A team of four: Planner, Builder, Tester, Reviewer** (docs/improvement-plan.md part 1). The pipeline is now
+  Planner → Builder → CI gate → Tester → Reviewer → merge; the Tester runs **before** the Reviewer. The stored keys stay
+  (`analyst`, `developer`, `tester`, `reviewer`), with new names, roles and default instructions. The board's columns
+  follow the order: Todo, Planning, In Development, Testing, In Review, Done (a PR waiting for your merge stays In
+  Review). The live process has four steps; AI Team shows four agents, two by two.
+  - **Planner**: writes the acceptance criteria as a checklist and rates the card's **difficulty** (easy, medium, hard,
+    with a reason). It always plans on its company's fast tier (on your Claude plan, the plan's model).
+  - **Builder**: its model follows the difficulty on an API key: easy → its company's fast tier, medium → the model
+    you configured, hard → the flagship. The run records the model and tier (`agent_runs.builder_model`, `builder_tier`).
+  - **Tester**: runs your verify commands on the pushed commit (sandbox on), maps every acceptance criterion to the test
+    that proves it (or "none") and lists the gaps. A failed or unreported verify command, a failed check or a high gap
+    is a fail, whatever it says. Its report is now always posted on the PR.
+  - **Reviewer**: one review for correctness, security, scope and tests with a strict report (findings with an id,
+    category, severity blocker / should / nit, file, line, evidence and fix; a security section; earlier findings
+    re-checked by id). Only a blocker, or an earlier finding still not fixed, sends the work back. When its model is the
+    one the Builder used, it reviews on another tier. It sets the PR's review status and risk.
+  - **Risk floor and security**: a deterministic scan of the diff (likely secrets, `.env` files, TLS off, `eval`, shell
+    or SQL built from interpolated values, raw HTML, CORS `*`) raises the risk floor and reaches the Reviewer as facts.
+    A diff that touches sensitive paths, or a hard card, first gets a **security pass**: one call without tools that
+    sees only the diff and a security checklist and reports only exploitable issues.
+  - **Out of turns**: a Reviewer that runs out of turns stops the run with a request for you (no approval without a
+    review); the Planner and the Tester stop it too.
+  - **Metrics**: rework causes are CI, the Tester and the Reviewer (recorded per round in `agent_runs.rework_causes`;
+    older runs' Lead send-backs count as the Reviewer), and a new **By difficulty** chart shows spend, delivered cards
+    and cost per delivered card for easy, medium and hard.
+  - Pull Requests shows **Tests** then **Review** chips; Merge needs the tests passed and the Reviewer's approval.
+  - Simulated mode and `npm run smoke` run the four stages.
+  - New columns (migration 0026, additive): `agent_runs.difficulty`, `builder_model`, `builder_tier`,
+    `reviewer_report`, `security_pass`, `rework_causes`. `agent_runs.review`, `security_report` and `approval` are no
+    longer written (dropped in a later migration).
 - **Two spending limits per workspace instead of six agent budgets.** Settings → Spending limits (`#limits`) sets the cost of one card's run (default $3) and an optional monthly limit. A run stops when it reaches either (the agent log says "This card reached its $3.00 cap." or "This workspace reached its monthly cap of $X."), and Run and auto pickup refuse while the month's limit is reached. Runs on your Claude plan are limited by turns, not money. The per-agent budget field, budget bars and "Over budget" status are gone; AI Team's Monthly spending tile shows the workspace total and, when set, "of $X". New columns `workspaces.run_cost_cap_cents` and `monthly_cost_cap_cents` (migration 0025); `agents.monthly_budget_cents` is unused and will be dropped later.
 - **The Developer works in a local git worktree.** One bare partial clone per workspace (`<data dir>/repos`) and one
   worktree per run (`<data dir>/worktrees`): its file tools read and write files there without committing, and at the
@@ -20,6 +50,11 @@ heading. See [Releasing](docs/roadmap.md#releasing).
   by the run sweeper. git is required: without it the run stops with the reason.
 
 ### Removed
+- **The Security and Lead agents.** No new rows; existing ones are kept for history and hidden from AI Team, the
+  Overview, the skills "Assign to" list and the pickers. Their past activity, agent logs and spend still show by name.
+  The parallel review, the approval stage and the Lead's lessons are gone; skill upload reviews are billed to the
+  Reviewer. Runs started before the change aren't migrated: a run that resumes past its old review stops with "run the
+  card again".
 - **The API merge**: `read_conflict`, `resolve_conflict`, `lib/branch-merge.ts`, `lib/merge-config.ts`, `lib/diff3.ts`
   and the GitHub contents/Git Data helpers only they used. `agent_runs.pending_merge` is no longer read or written
   (dropped in a later migration).

@@ -105,7 +105,7 @@ app/
       ai-team/actions.ts  saveAgentAction, generateAgentAction, setAgentSkillAction
                           (auth + validation).
       board/actions.ts    createCardAction, updateCardAction, moveCardsAction, removeCardAction, runCardAction,
-                          answerCardAction (answer the analyst + run again), stopCardAction, mergeCardAction, switchProviderAndRetryAction (out of credit), getRunLogAction
+                          answerCardAction (answer the Planner + run again), stopCardAction, mergeCardAction, switchProviderAndRetryAction (out of credit), getRunLogAction
                           (agent log), syncIssuesAction (also refreshes agent PRs), listCardReferencesAction /
                           uploadCardReferenceAction (one file per call) / addCardLinkAction (captures a link) /
                           removeCardReferenceAction (auth + validation).
@@ -140,7 +140,7 @@ components/
                           issue-meta (type/priority/column colors + PriorityBadge, IssueTypePill, DueDate — reuse everywhere),
                           agent-run-status (the run line on a card: stage, needs info, stopped, out of credit, ready to
                           merge), run-log-sheet (agent log panel), credit-notice (out of credit: switch and retry),
-                          answer-dialog (answer the analyst's question).
+                          answer-dialog (answer the Planner's question).
   pull-requests/          pull-requests-view (PR list, verdict chips), merge-button.
   activity/               activity-timeline (Activity page: events grouped by day, Show older).
   metrics/                metrics-view (Metrics page markup: period tabs, stat tiles, bar lists, recent runs), bar-list
@@ -164,7 +164,7 @@ components/
                           Assign, New version, Delete), skill-filters (pure
                           search/filter, tested), skill-upload-button (the dialog), skill-upload (choose → inspect → confirm → install → Done, in a
                           dialog), skill-badges (SkillBadges, SkillScanChip,
-                          SkillAgents, agentOf), skill-findings, agent-checkboxes ("Assign to" the six agents).
+                          SkillAgents, agentOf), skill-findings, agent-checkboxes ("Assign to" the four agents).
   brain/                  The Brain page: brain-view (markup; the page only loads data), repo-notes (mode repo: read-only
                           notes + SkippedList), note-library (notes in the database: create/edit/switch off/delete),
                           note-editor (NoteDialog: the form, scan findings), note-row, block-preview ("What agents get"),
@@ -330,24 +330,37 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           runs in flight for the live process and the Overview),
                           updateAgentConfig(),
                           checkAgentCanRun(), logAgentActivity(), stage activity rows, agentMaxTurns(); getAgent(),
-                          RUN_AGENT_ID (the analyst), taskKeyPrefix().
-  agent-run-config.ts     Pipeline vocabulary shared by server + client: RUN_STAGES + PHASE_META (phases: agents + column),
-                          AGENT_STAGES + STAGE_META (one per agent), workingAgents, TOOL_LABEL, RUN_STATUSES,
-                          MAX_REWORK_ROUNDS, max-turn limits, ANSWER_MAX + parseAnswer, brief/review/security/Lead/test
-                          report types, riskFloor + applyRiskFloor, MERGE_MODES + mergeDecision, BoardCardRun.
-  live-process.ts         Pure, client-safe: LiveRun (a run in flight) → liveProcessSteps (six steps), agentDoingSentence.
+                          RUN_AGENT_ID (the Planner), taskKeyPrefix().
+  agent-run-config.ts     Pipeline vocabulary shared by server + client: RUN_STAGES + PHASE_META (phases: agent + column),
+                          AGENT_STAGES + STAGE_META (one per agent), RETIRED_STAGES + LOGGED_STAGE_META (older agent
+                          logs), workingAgents, TOOL_LABEL, RUN_STATUSES, MAX_REWORK_ROUNDS, max-turn limits, ANSWER_MAX +
+                          parseAnswer, DIFFICULTIES, the result types (AnalystBrief = the Planner's, WorkResult, TestReport,
+                          ReviewerReport, SecurityPass), the rules on them (finalTestReport, reviewDecision + blockerLine),
+                          REWORK_CAUSES, riskFloor + applyRiskFloor + SENSITIVE_PATHS + securityPassReasons, MERGE_MODES +
+                          mergeDecision, BoardCardRun. Tested.
+  stage-results.ts        Pure: each stage's finish tool (FINISH, strict schemas) and how its arguments are read back
+                          (parsePlannerBrief, parseWork, parseTestReport, parseReviewerReport, parseResult). Tested.
+  team-models.ts          Pure: the stage's model on the API route (plannerModel: fast tier; builderModel: difficulty →
+                          tier, medium = the configured model; reviewerModel: another tier when it equals the Builder's).
+                          Tested.
+  diff-scan.ts            Pure: scanDiff (a deterministic scan of the lines a diff adds: credentials, .env files, TLS off,
+                          eval, shell/SQL interpolation, raw HTML, CORS *), addedLines, diffScanLine. Tested.
+  security-checklist.ts   Pure: SECURITY_CHECKLIST, the security pass's prompt, schema and parser (parseSecurityPass). Tested.
+  live-process.ts         Pure, client-safe: LiveRun (a run in flight) → liveProcessSteps (four steps), agentDoingSentence.
   ci-gate.ts              Pure, client-safe: the CI gate's vocabulary (CiResult, CiState), classifyCi (one poll →
                           waiting/passed/failed/none/timed_out), ciSummary, ciForRound, logExcerpt (job log → failure).
-  run-metrics.ts          Pure, client-safe: Metrics page math (summarizeRuns, outcomes, reworkCause, periods).
-  metrics.ts              getWorkspaceMetrics(): runs started in the period + Lead send-backs + spend by agent.
+  run-metrics.ts          Pure, client-safe: Metrics page math (summarizeRuns, outcomes, reworkCause, summarizeByDifficulty,
+                          periods).
+  metrics.ts              getWorkspaceMetrics(): runs started in the period (rework causes, difficulty) + spend by agent.
   agent-runs.ts           agent_runs persistence: createRun, markStageRunning, finishRun, getActiveRun, getLatestRuns,
-                          getEndedStages / getWorkingAgents (who works now, two in review), placeTask (moves +
+                          getEndedStages / getWorkingAgents (who works now), placeTask (moves +
                           assigns a card for the pipeline), releaseTask, replaceWaitingRuns (rerun), findAutoPickupCandidates;
                           agent log: saveRunSteps, saveStageEnd, getTaskRunLog.
   agent-pipeline.ts       Stage work: prompts (+ skills block), beginStage / runStageTurn (pause, spending caps and skills read
                           every turn),
-                          branch, PR, review/security/approval/test recording (+ deterministic pre-checks and risk
-                          floor), needs-info + answerAnalyst
+                          stageModel (the stage's model from lib/team-models.ts), branch, PR, test and review recording
+                          (recordTestReport, recordReview: the rules, the risk floor, PR status and the PR comment),
+                          runSecurityPass, needs-info + answerAnalyst
                           (earlier questions and answers go into later runs' prompts), readyToMerge,
                           pipelineModelProblem (Run pre-check: every agent's model has a key), out-of-credit handling
                           (stop with `failure`, or auto failover + stage restart), stopRun (log + notify).
@@ -365,8 +378,8 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   agent-request-params.ts Pure: request knobs per model and stage (modelKnobs: the catalog's efforts and verbosity,
                           MODEL_EFFORTS overrides; STAGE_EFFORT, openAIRequestParams, claudeEffort, openRouterRequestParams):
                           only parameters a model is known to accept.
-  agent-tools.ts          Agent tools, chosen by the stage and the environment (toolsFor, dependenciesAllowed: the Developer
-                          with the sandbox on). The Developer's list/read/search/write/replace/delete act on its local
+  agent-tools.ts          Agent tools, chosen by the stage and the environment (toolsFor, dependenciesAllowed: the Builder
+                          with the sandbox on). The Builder's list/read/search/write/replace/delete act on its local
                           worktree (no commit), merge_default_branch / finish_merge merge with git; every other stage
                           reads GitHub. search_skill / read_skill when the agent has skills; list_references /
                           read_reference when the card has references; toolStep() (a call → agent log step; never stores
@@ -379,7 +392,7 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           pushRefspec (only the run's agent/ branch), roundCommitMessage, routeConflict / planConflicts
                           (lockfiles take the default branch's, protected paths, binaries, manifests without the sandbox
                           and > 20 conflicts refuse), hasConflictMarkers, the merge tools' answers. Tested.
-  git-workspace.ts        The Developer's working copy: one bare partial clone per workspace (`<data dir>/repos/<id>.git`),
+  git-workspace.ts        The Builder's working copy: one bare partial clone per workspace (`<data dir>/repos/<id>.git`),
                           one worktree per run (`<data dir>/worktrees/<runId>`): prepareWorktree / ensureWorktree,
                           list/search, worktreeArchive (the working tree as the sandbox's tarball, via a temporary index),
                           mergeDefault / finishMerge (git merge), commitAndPush (end of a round), removeRunWorktree,
@@ -643,8 +656,9 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   `grid lg:grid-cols-5` with `UpcomingTasks` (`lg:col-span-3`) and `TeamStatus` (`lg:col-span-2`, agents from the
   read-only `getTeamOverview`, live through a `LiveTeamProvider`) → `RecentActivity` list. The live process is only on
   the AI Team page. Status → icon + tone maps live next to each component (`TASK_STATUS`); activity kinds in `ACTIVITY_KIND`.
-- **Board** (`/dashboard/[id]/board`): six columns — Todo, Analysis, In Development, In Review, Testing, Done —
-  each with a light tint from `COLUMN_STYLE` (slate, brand, sky, amber, orange, green). Cards show type pill, key
+- **Board** (`/dashboard/[id]/board`): six columns — Todo, Planning, In Development, Testing, In Review, Done (stored ids
+  `todo`, `analysis`, `in_development`, `testing`, `in_review`, `done`: the pipeline's order) —
+  each with a light tint from `COLUMN_STYLE` (slate, brand, sky, orange, amber, green). Cards show type pill, key
   (`PREFIX-<number>`, always — GitHub cards add `#<issue>` in the footer), title, labels, priority, due date and the
   assigned agent. "New" (Feature / Bug / Issue) and each column's "+" open `CardDialog` in create mode preset to that
   type/column; clicking a card (or Enter on a focused card) opens the same dialog in edit mode.
@@ -652,23 +666,23 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   (rerun stays in the menu). While its PR waits for a manual
   merge, ▶ becomes **Merge** (`mergeCardAction` → `mergeManually`, the same checks as the Pull Requests page) and the menu
   adds Merge and View PR on GitHub; the board reloads afterwards (card to Done, or the Tester's follow-up card).
-  When the analyst asked a question (`needs_info`), ▶ becomes **Answer** (also in the ⋯ menu and the agent log):
+  When the Planner asked a question (`needs_info`), ▶ becomes **Answer** (also in the ⋯ menu and the agent log):
   `AnswerDialog` → `answerCardAction` saves the answer on that run (`agent_runs.answer`, posted under the question on
   the GitHub issue when the question was posted there) and runs the card again. Every later run of the card gets the
   last questions and answers in its analysis and development prompts (`earlierQuestionsBlock`).
   Running a card again while it has an open PR continues on that branch and PR (`adoptPullRequest`, verdicts reset;
-  earlier runs waiting on it end as replaced, `replaceWaitingRuns`); the analyst's and developer's briefs say so
+  earlier runs waiting on it end as replaced, `replaceWaitingRuns`); the Planner's and the Builder's briefs say so
   (`continuationBlock`). The Tester's **follow-up card** of a PR that couldn't merge (`pull_requests.follow_up_task_id`)
   does the same: its run (Run or auto pickup, both through `createCardRun`) takes that PR over, the brief names the
-  original card and the merge error, and for a conflict tells the Developer to start with `merge_default_branch`. The
+  original card and the merge error, and for a conflict tells the Builder to start with `merge_default_branch`. The
   follow-up card carries the run; the merge moves both cards to Done (`completeMerge`). Refused while another card's
   run works on the same PR.
   The PR is re-checked on GitHub first (`getRerunPullRequest`), and every board sync applies merges/closes done on
   GitHub (`refreshOpenPullRequests` in `syncIssuesAction`), so cards never offer Merge on a closed PR. They render as siblings of the card inside
   the sortable wrapper (the card is only the drag *activator*), so they never start a drag or open the dialog.
   - **Run** (`runCardAction`) creates an `agent_runs` row, queues `agent/task.run` with its `runId`, then moves the card
-    to Analysis assigned to the analyst; if queuing fails the run is marked failed and nothing moves. Refused while a
-    run is active, when an agent's model has no provider key (`pipelineModelProblem`), or when the analyst is paused or the workspace reached its monthly cap. Locally: `npm run dev` starts the Inngest Dev Server too.
+    to Planning assigned to the Planner; if queuing fails the run is marked failed and nothing moves. Refused while a
+    run is active, when an agent's model has no provider key (`pipelineModelProblem`), or when the Planner is paused or the workspace reached its monthly cap. Locally: `npm run dev` starts the Inngest Dev Server too.
   - **Stop agents** (`stopCardAction`) marks the run cancelled, sends `agent/task.cancel` and unassigns the card (also
     while it waits for the owner's plan to reset: the card then says "Waiting for your Claude plan · resets …").
   - Cards show their latest run with `AgentRunStatus`; ▶ is disabled while it is queued/running, and the board re-reads
@@ -735,9 +749,14 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
 - **Base UI Select:** pass `items` to `<Select>` so `<SelectValue />` shows labels, and size triggers with
   `data-[size=default]:h-10` (a plain `h-10` loses to the primitive's attribute selector).
 - **AI Team** (`/dashboard/[id]/ai-team`): header → 2 `StatTile`s (Active agents, Monthly spending) →
-  6 `AgentCard`s (`sm:grid-cols-2 xl:grid-cols-3`) → `LiveProcess`; cards and live process share one `LiveTeamProvider`.
-  Agents are rows in `agents`, one per role key (analyst, developer, reviewer, security, lead, tester), created on first
-  use by `ensureDefaultAgents` (Run and the page both call it; it adds new roles to existing workspaces). Identity (name,
+  4 `AgentCard`s (`sm:grid-cols-2`, two by two) → `LiveProcess`; cards and live process share one `LiveTeamProvider`.
+  The team is four agents (`AGENT_KEYS`, pipeline order): **Planner** (key `analyst`), **Builder** (`developer`),
+  **Tester** (`tester`) and **Reviewer** (`reviewer`); the stored keys predate the names and stay. Agents are rows in
+  `agents`, one per key, created on first use by `ensureDefaultAgents` (Run and the page both call it; it adds new roles
+  to existing workspaces). The retired `security` and `lead` (`RETIRED_AGENT_KEYS`) are never created again; existing
+  rows stay for history and are hidden everywhere a member is listed (AI Team, Overview, skills, live team, pickers: all
+  iterate `AGENT_KEYS`), while `AGENT_ROLES` still names them so their past activity, agent logs and spend render. AI
+  Team actions refuse them (`isTeamAgentKey`). Identity (name,
   role, tone, face) is fixed per key in `AGENT_ROLES` and `public/agents/<key>.webp`; users configure description,
   instructions, model, max turns, skills and active/paused. What an agent can do comes from its stage, not
   from a per-agent setting (see "Tools come from the stage" below). Rules:
@@ -751,54 +770,82 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     turn (the run's `agent_runs.cost_micros`, then the workspace's UTC month in `agent_activity.cost_micros`, `workspaceMonthSpendMicros`) and
     stops through `stopRun` with its message, so the agent log and the "Agents stopped" notification carry the reason. Plan-route stages
     (`billing = 'plan'`) are not money and keep only their max turns. Money limits are parsed by `parseCapCents` (dollars, $0.10–$1,000).
-  - **Run** refuses when the analyst is paused or the workspace reached its monthly cap (`checkAgentCanRun`; auto pickup skips it) and logs `task_assigned`.
+  - **Run** refuses when the Planner is paused or the workspace reached its monthly cap (`checkAgentCanRun`; auto pickup skips it) and logs `task_assigned`.
     attacker-written.
   - **Max turns** (`agents.max_turns`, null = role default from `AGENT_ROLES`) caps model turns per pipeline stage.
   - **Working** status = a `running` run is in that agent's phase and its stage hasn't ended this round
-    (`workingAgents`, `getWorkingAgents`), not "has assigned cards". Reviewer and Security can both be working.
+    (`workingAgents`, `getWorkingAgents`), not "has assigned cards". One agent works per phase.
   - Server actions call `revalidatePath` so cards, stats and open overlays show fresh data; dialog form state survives.
-- **Live process** (`components/ai-team/live-process.tsx`): six steps, one per phase. Nothing in flight → "Inactive"
+- **Live process** (`components/ai-team/live-process.tsx`): four steps, one per agent (`LIVE_PHASES`: the phases
+  without merge; the merge mode shows on the Review step, and a run in the merge phase shows all four done and
+  "merging" in its line). Nothing in flight → "Inactive"
   and every step idle with what it does; otherwise one block per queued/running run. Rules:
   - Data comes only from the live poll: `LiveTeamProvider` polls `getTeamStatusAction`
     (`app/dashboard/[workspaceId]/actions.ts`) every 5 s while someone works, 15 s otherwise, only while the tab is
     visible. It reads `getTeamOverview`, which never writes; its `runs` are `LiveRun`s.
   - The mapping is pure and tested (`liveProcessSteps` in `lib/live-process.ts`); the component only renders it.
   - Actions show tool names and targets from `agent_run_steps` (labels from `TOOL_LABEL`, shared with the agent log),
-    never tool content. A two-agent step labels each action with its agent.
+    never tool content.
   - Motion: the working marker spins and the face ring pulses only with `motion-safe:`; chips and markers carry text
     (screen readers get the step state), never color alone.
-- **Agent pipeline** (`lib/inngest/agent-run.ts` + `lib/agent-pipeline.ts`): Analyst (Analysis) → Developer (In
-  Development, branch `agent/<key>-<slug>`, PR) → CI gate (still In Development) → Reviewer and Security in parallel
-  (In Review) → Lead (approval, still In Review) → Tester (Testing) → merge (Done). Rules:
+- **Agent pipeline** (`lib/inngest/agent-run.ts` + `lib/agent-pipeline.ts`): Planner (Planning) → Builder (In
+  Development, branch `agent/<key>-<slug>`, PR) → CI gate (still In Development) → preview (when on) → Tester
+  (Testing) → security pass (sensitive or hard changes only) → Reviewer (In Review) → merge (Done; a PR waiting for the
+  owner stays In Review). Rules:
+  - **The Planner** (`analysis`) writes the plan (`AnalystBrief`: goal, acceptance criteria as a checklist, plan,
+    files, references, notes) and rates `difficulty` (easy / medium / hard, a one-line reason; missing or unknown =
+    medium), or asks the owner (`needs_info`). `saveBrief` copies the difficulty to `agent_runs.difficulty`.
+  - **Models per stage** (`stageModel` → `lib/team-models.ts`, only on the API route; the owner's plan keeps the
+    configured model): the Planner on its company's fast tier; the Builder by difficulty (easy → fast, medium → its
+    configured model, hard → flagship, `pickInTier` on its company), stored in `agent_runs.builder_model` /
+    `builder_tier`; the Reviewer on another tier of its company when its model is the one the Builder used (balanced ↔
+    flagship, fast → balanced). A switch is logged as a `route` row in the agent log. Never a model id in code.
+  - **The Tester** (`testing`, before the review) runs on the pushed commit: with the sandbox on it runs every verify
+    command (`workspaces.verify_commands`, listed in its brief) with `run_command`, maps every acceptance criterion
+    to its proof or "none", lists gaps (high / medium / low) and writes no code. `recordTestReport` applies
+    `finalTestReport` (a failed pre-check, a failed or unreported verify command, or a high gap is a fail), sets
+    `pull_requests.test_status` and always posts the report on the PR. A fail → rework (cause `tests`).
+  - **The Reviewer decides** (`review`): one strict report (`submit_review`: `prior_findings`, `findings` with id,
+    category, severity blocker / should / nit, file, line, evidence and fix, `security` with the areas checked,
+    `verdict`, `risk`). `recordReview` applies `reviewDecision` (only a blocker or a `not_fixed` prior finding sends the
+    work back; a request for changes without one is an approval with notes), raises the risk to `riskFloor`, sets
+    `pull_requests.review_status` and `risk`, saves `agent_runs.reviewer_report` and posts the report on the PR
+    (model text in code spans). Blockers → rework (cause `review`); the next review gets its earlier findings by id
+    (`reReviewBlock`). Its brief carries the Tester's report, CI, the measured diff, the diff scan and the security pass.
+  - **Security pass** (`runSecurityPass`, its own step before the review): when the diff touches `SENSITIVE_PATHS` or
+    the card is hard (`securityPassReasons`), one `structuredReply` without tools on the Reviewer's company sees only
+    the diff and `SECURITY_CHECKLIST` (`lib/security-checklist.ts`) and reports only high-confidence exploitable issues
+    (`agent_runs.security_pass`, cost on the Reviewer's activity). It never throws: one that can't run (no key) is saved
+    as such, raises the floor to medium and puts the checklist in the Reviewer's brief.
   - **CI gate** (`waitForCi` → `startCiWait` / `pollCi`, pure rules in `lib/ci-gate.ts`): after every push, one step
     per poll with `step.sleep` between, until every check finished (`classifyCi`). Failing checks the change caused
-    (not failing on the default branch's head too) → a rework round; the Developer's brief then carries only the
+    (not failing on the default branch's head too) → a rework round; the Builder's brief then carries only the
     failures (`ciFeedbackBlock`: annotations without the runner's `.github` ones, plus `logExcerpt` of the job log,
     fetched when the brief is built and never stored; CI output is untrusted data). Results live in `agent_runs.ci`
-    (one per round); the Lead and the Tester's pre-checks read the round's result. Only workflows in
+    (one per round); the Tester's pre-checks and the Reviewer's brief read the round's result. Only workflows in
     `.github/workflows/` count as CI (GitHub's dynamic Pages workflow never runs on PRs). Rework rounds from CI, the
-    Lead and the tests share `MAX_REWORK_ROUNDS`.
+    Tester and the Reviewer share `MAX_REWORK_ROUNDS`; `startRework` records each round's cause in
+    `agent_runs.rework_causes` (`ci`, `tests`, `review`).
   - **Phase vs stage**: a phase (`RUN_STAGES`, stored in `agent_runs.stage`, shown on the board and the live process)
-    can hold two agents; a stage (`AGENT_STAGES`) is one agent's tool loop. The agent log (`agent_run_steps.stage`), the
-    Claude conversation key (`<stage>:<round>`) and Inngest step ids use the stage, so parallel work never collides.
-    Only a phase's first agent moves and holds the card (`placeTask`).
-  - **Parallel review**: `Promise.all` of two `runStage` calls; each turn is still its own step. `beginStage` marks the
-    run running only while it's still active (`markStageRunning`), and `runStageTurn` stops when the run isn't
-    active any more, so a stop in one stage ends the other at its next turn. `stopRun` takes the stage that stopped;
-    a second stop only closes that stage's log and activity (one notification).
+    has one agent (merge none); a stage (`AGENT_STAGES`) is that agent's tool loop. The agent log
+    (`agent_run_steps.stage`), the Claude conversation key (`<stage>:<round>`) and Inngest step ids use the stage.
+  - **Runs from before the four-agent team**: their agent logs may hold the retired `security` and `approval` stages
+    and `agent_runs.stage` the retired `approval` phase. Readers never crash on them: the agent log names them
+    (`LOGGED_STAGE_META`), board, live process and metrics treat an unknown phase as none. They aren't migrated: a run
+    resumed on the new code that reaches `recordReview` with the old Reviewer's verdict stops with "run the card again".
   - Each stage is a tool loop of at most the agent's max turns, **one Inngest step per turn**; the last turn asks for the
     stage's finish tool (strict JSON schema; OpenAI forces it, OpenRouter offers only it). Step bodies reload state from
     the DB — never keep state in closures.
   - **The turn limit never throws work away** (`lib/agent-turns.ts`): three turns before the end the agent gets a
     wrap-up note after its tool results (`turnsLeftNotice`, stored, append-only); the last-turn message asks the
-    Developer for `complete: false` + `remaining_work` when unfinished. `submit_work` has both fields; an unfinished
-    `WorkResult` goes through PR, CI and reviews like any other, and the Lead sends it back with the remaining items. A
-    stage that still ends without its finish tool goes to `settleOutOfTurns` (`outOfTurnsOutcome`): the Developer's
-    commits continue with a written "ran out of turns" result (none, or a rework round without a new commit: the run
-    stops); a missing Reviewer or Security report becomes a failed check with `incomplete: true` (the Lead looks at the
-    diff itself, and `riskFloor` raises to medium); the Analyst, the Lead and the Tester stop the run. A rerun continues
-    the previous run's branch when that run stopped with commits and no PR (`prepareBranch` → `continuableBranch`,
-    `earlierBranchBlock` in the Developer's brief).
+    Builder for `complete: false` + `remaining_work` when unfinished. `submit_work` has both fields; an unfinished
+    `WorkResult` goes through PR, CI, tests and review like any other, and the Reviewer treats the missing acceptance
+    criteria as blockers. A stage that still ends without its finish tool goes to `settleOutOfTurns`
+    (`outOfTurnsOutcome`): the Builder's commits continue with a written "ran out of turns" result (none, or a rework
+    round without a new commit: the run stops); the Planner and the Tester stop the run; the Reviewer stops it too, as a
+    request for the owner (a missing review is never an approval). A rerun continues the previous run's branch when
+    that run stopped with commits and no PR (`prepareBranch` → `continuableBranch`, `earlierBranchBlock` in the
+    Builder's brief).
   - **Context per turn**: every turn resends the conversation, so keep it small without breaking caches or reasoning.
     OpenRouter: `compactChatHistory` at send time (stored rows stay verbatim; the fold point only moves at thresholds,
     so the prefix stays cacheable; never drop reasoning from a kept turn: DeepSeek, Kimi and GLM require it back, Gemini
@@ -809,7 +856,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     only from `lib/agent-request-params.ts`, per model: never send OpenRouter a parameter its `/models` doesn't list
     (`require_parameters` would leave no host); an OpenAI 400 on an optional knob retries the turn without it.
   - **Sandbox** (`lib/sandbox/`, [`docs/sandbox.md`](docs/sandbox.md)): with Settings → Sandbox on, the
-    Developer and the Tester get `run_tests` / `run_build` / `run_command`: the Developer's run its worktree as it is
+    Builder and the Tester get `run_tests` / `run_build` / `run_command`: the Builder's run its worktree as it is
     now (`worktreeArchive`: a tree written through a temporary index, then `git archive`; nothing is committed), the
     Tester's the branch's pushed commit (GitHub's tarball). The repository goes in as a tarball (never a token); install has network, the command never does; one volume per run, removed in
     `finishRun`. The install step (and a preview's) runs on `techteam-sandbox` (`SANDBOX_NETWORK`, icc off, a fixed
@@ -828,10 +875,10 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     (`parseDependencyArgs`), npm only (`dependencyPlan`), `npm install --package-lock-only --ignore-scripts` in the
     prepare container on its own volume (`addPackageInSandbox`, fed the worktree's tarball), files read back without
     network and written into the worktree (committed with the round). Never let an agent edit a lockfile by hand to add a package. The
-    protocol (`DEPENDENCY_GUIDANCE`) is shown only to a Developer with the tool: fonts the card names go in as bundled
+    protocol (`DEPENDENCY_GUIDANCE`) is shown only to a Builder with the tool: fonts the card names go in as bundled
     packages (`@fontsource/…`), never a font host `<link>`; agents don't pick fonts.
   - **Previews** (Settings → Sandbox → Previews, `SANDBOX_PREVIEW_DOMAIN` on a remote host; local: `127.0.0.1`): after the CI gate passes, a
-    `preview-<round>-start` step and `-poll-<n>` steps run beside the reviews (the Lead waits for them, up to 8 min).
+    `preview-<round>-start` step and `-poll-<n>` steps run before the Tester's stage (up to 8 min).
     A preview never fails the run; it logs one `preview` row. Stopped on merge/close (`completeMerge`,
     `closeWithoutMerge`), cancel or replace, and after 2 h (`preview-sweep`). Container, network and volume are all
     `previewTarget(runId).container`; the network is `--internal`.
@@ -847,22 +894,22 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     (and OpenAI's pending outputs) keep a placeholder that `lib/reference-images.ts` hydrates from local storage per request (a
     removed reference becomes a note). Keep the fixed-position rules of `agent_run_messages`. A model without `vision`
     gets a note instead of the image. The agent log keeps the reference's name only. The protocol frames references as
-    the owner's requirements but data; the Analyst's brief lists the ones to follow (`AnalystBrief.references`).
+    the owner's requirements but data; the Planner's brief lists the ones to follow (`AnalystBrief.references`).
     A link comes back as its outline plus both screenshots, framed as third-party content (`LINK_FRAME`: structure and
     style only, never its logos, brand names, images or texts). Run and auto pickup refuse a card with images or links
-    when the Analyst or the Developer can't see them, or the Tester while previews are on (`referenceVisionStages`,
+    when the Planner or the Builder can't see them, or the Tester while previews are on (`referenceVisionStages`,
     `referenceModelProblem`; pickup then takes the next card without them, `nextPickupTask`); models are never
     switched for the user. With a browser and images or links, the Tester's protocol compares the preview with them
     (closest viewport, light and dark; a clear mismatch is a test fail).
   - **Tools come from the stage** (`toolsFor` in `lib/agent-tools.ts`): there are no per-agent permissions. Every stage
-    reads the repository; the Developer writes and merges in its local worktree; Review, Security, Approval and Testing get the
+    reads the repository; the Builder writes and merges in its local worktree; Testing and Review get the
     diff and the checks; the environment adds the rest (sandbox, previews, references, notes, skills). Adding a
     capability = a tool given to a stage there, not a prompt instruction. ("Skills" are knowledge, not capabilities: see
     Agent skills below.) The limits are the environment's: agents never write `.github/workflows/`, `.env*` (except
     `.env.example`) or `.git/`, `.techteam/` (the Brain's notes); manifests change only where `dependenciesAllowed` (the
-    Developer with the sandbox on, which also gives it `add_dependency`). The rules live in `lib/repo-paths.ts`
+    Builder with the sandbox on, which also gives it `add_dependency`). The rules live in `lib/repo-paths.ts`
     and apply to merge resolutions too. Tool output is untrusted data — the stage protocol in `systemPrompt` says so.
-  - **The Developer's working copy** (`lib/git-workspace.ts`, [`docs/sandbox.md`](docs/sandbox.md#the-developers-working-copy)):
+  - **The Builder's working copy** (`lib/git-workspace.ts`, [`docs/sandbox.md`](docs/sandbox.md#the-developers-working-copy)):
     a `worktree-<round>` step before each development stage fetches the workspace's bare partial clone and makes (or
     catches up) the run's worktree on a local branch `techteam/run-<id>`, from the remote agent branch (else the
     default branch). The file tools change files there without committing; a `push-<round>` step after `submit_work`
@@ -876,14 +923,14 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     through `resolveWorktreePath` (inside the worktree, no link, nothing in `.git`); the guards also run on the lowercase
     path, and the round's commit refuses staged changes to protected paths whatever made them. `finishRun` removes the
     worktree; the run sweeper removes orphans.
-  - **Merging the default branch** (`merge_default_branch` / `finish_merge`, the Developer in its worktree): uncommitted
+  - **Merging the default branch** (`merge_default_branch` / `finish_merge`, the Builder in its worktree): uncommitted
     work is committed first, then `git fetch` + `git merge --no-ff origin/<default>`. Clean → a real merge commit,
     pushed with the round. Conflicts → `planConflicts`: lockfiles take the default branch's version, a protected path, a
     binary file, a manifest without the sandbox or more than 20 conflicts abort the merge (the owner merges); the rest
-    keep git's markers and the Developer fixes them with its file tools. `finish_merge` refuses while a conflicted file
+    keep git's markers and the Builder fixes them with its file tools. `finish_merge` refuses while a conflicted file
     still has markers, then commits the merge (or aborts it). A merge still unresolved at the end of the round is
     aborted, never committed with markers. The Tester's pre-check **Merges cleanly** fails a PR GitHub reports as
-    conflicting, so it goes back to the Developer. GitHub refuses a push that brings in workflow changes without the
+    conflicting, so it goes back to the Builder. GitHub refuses a push that brings in workflow changes without the
     `workflow` scope: the run stops with GitHub's answer and the owner updates the branch.
   - **Each agent picks its company and model** (AI Team → Configure: a Company select, then that company's current
     catalog models via `pickerModels`; changing company picks the closest tier, `agentModelFor`). `agents.model` is the
@@ -893,7 +940,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     **tier** (`defaults.tier`: balanced, the Tester fast), resolved per company by `roleDefaultModel` (`pickInTier`: the
     tier's cheapest current model; on OpenRouter DeepSeek's first). `agents.provider_models`
     remembers each agent's model per company for out-of-credit moves (`moveAgentsToProvider`). Config AI (drafting,
-    skill reviews) runs on OpenAI, else Anthropic, else OpenRouter (`configAI`), on the Analyst's default model there.
+    skill reviews) runs on OpenAI, else Anthropic, else OpenRouter (`configAI`), on the Planner's default model there.
     Run refuses up front when any agent's model has no key (`pipelineModelProblem`).
   - **Routes: the owner's plan through a local CLI** ([`docs/cli-agents.md`](docs/cli-agents.md)): only when TechTeam
     runs locally (`cliAgentsAvailable`); a deploy never shows, detects or spawns a CLI. `resolveRoute` picks each stage's
@@ -935,12 +982,13 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     strict schemas). Its cost is `usage.cost` as reported.
   - Pause and the spending caps are re-checked every turn; each turn adds its cost to the stage's `task_run` activity row and to
     `agent_runs.cost_micros`.
-  - **The Lead decides**: its `request_changes` (or test `fail`) → back to the Developer on the same branch/PR, at most
-    `MAX_REWORK_ROUNDS`. The Reviewer's verdict and Security's report feed the Lead; neither sends work back on its own.
-    The Lead's decision sets `pull_requests.review_status` and `risk`.
-  - **Risk**: `recordApproval` raises the Lead's rating to `riskFloor` (Security's worst finding; dependency, schema,
-    auth or CI paths; more than 10 files or 400 lines, measured on GitHub). The Lead may rate higher, never lower.
-    New sensitive areas go in `SENSITIVE_PATHS` with a test.
+  - **Rework**: a failing CI, the Tester's fail or the Reviewer's blockers → back to the Builder on the same
+    branch/PR, at most `MAX_REWORK_ROUNDS`; its brief carries only that round's feedback (`ciFeedbackBlock`, else
+    `feedbackBlock` by `rework_causes`).
+  - **Risk**: `recordReview` raises the Reviewer's rating to `riskFloor` (the diff scan's worst finding, the security
+    pass's findings or its failure to run; dependency, schema, auth or CI paths; more than 10 files or 400 lines,
+    measured on GitHub). The Reviewer may rate higher, never lower. New sensitive areas go in `SENSITIVE_PATHS` with a
+    test; new diff patterns in `lib/diff-scan.ts` with a test.
   - Merge mode and pickup mode come from `workspaces.agent_merge_mode` (`MERGE_MODES`: manual, auto_low_risk, auto)
     / `agent_auto_pickup` (Settings → `#agents`); `mergeDecision(mode, risk, { hasVerifyCommands })` decides (automatic modes need `workspaces.verify_commands`, Settings → `#checks`; `saveAutomationAction` refuses them without) (the old
     `agent_auto_merge` column was dropped in migration 0007). `mergeAgentPullRequest` is the only merge path (auto and manual): mergeable
@@ -949,9 +997,10 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   - **Agent log**: every turn's tool calls go to `agent_run_steps` (`saveRunSteps`) and every stage's end too
     (`saveStageEnd`: result, or the stop reason via `stopRun`). Positions are fixed (stage, round, turn, seq), so retries
     rewrite instead of duplicating. Never log tool *content* (file reads, diffs): only targets and short confirmations
-    or errors (`toolStep`). The log sheet shows parallel stages as separate blocks, both live at once.
-  - **Simulated mode** (`AGENTS_SIMULATED=true`) scripts every stage, including Security (pass) and the Lead (approve,
-    low risk), so the whole flow runs without a model. On a card with references each stage lists them and reads the first. With the sandbox on, the Developer and the Tester also call
+    or errors (`toolStep`). The log sheet shows each stage as a block (older runs' parallel stages as separate blocks).
+  - **Simulated mode** (`AGENTS_SIMULATED=true`) scripts every stage: the Planner (ready, easy), the Builder, the Tester
+    (pass, the workspace's verify commands reported, its report posted on the PR) and the Reviewer (approve, low risk);
+    the security pass is scripted too, so the whole flow runs without a model. On a card with references each stage lists them and reads the first. With the sandbox on, the Builder and the Tester also call
     `run_tests` and `run_build` for real, and with previews on the Tester browses `/` (tablet, dark).
   - **Out of credit** (`isOpenAIOutOfCredit` / `isAnthropicOutOfCredit` / `isOpenRouterOutOfCredit`) is not a generic failure: the run stops with
     `agent_runs.failure = { kind: "out_of_credit", provider }` and the board offers switch-and-retry
@@ -978,7 +1027,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   - **Uploads**: zip ≤ 5 MB, text ≤ 3 MB, ≤ 300 files; SKILL.md at the root or one folder deep; no absolute paths,
     `..`, symlinks, ZIP64 or encryption; names lowercase/digits/hyphens ≤ 64, description ≤ 1024; an `always` body
     ≤ 8 KB. Inspect → confirm → install: rules first (critical blocks before any model call), then one AI review
-    (`reviewSkillWithAI`, cost logged on the Security agent as a scan), a sealed token carries the version and AI
+    (`reviewSkillWithAI`, cost logged on the Reviewer as a scan), a sealed token carries the version and AI
     findings to the install, which re-reads the file and re-runs the rules.
   - **Classification** from frontmatter `metadata` (`techteam-type`, `techteam-load`, `techteam-roles`;
     `techteam-requires` is ignored), else the AI review's proposal; the user confirms.
@@ -1012,11 +1061,9 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     one rule; a new automatic source checks it): pending questions are hidden, not rewritten. **Remember this** doesn't:
     it is the owner's own action.
   - Sources, one hook each: `closeWithoutMerge` → `askWhyRejected` (`shouldAskWhyRejected`: never for a merged or
-    replaced pull request; `pull_requests.rejection_prompt` makes it once), `startRework(runId, round, cause)` (the only
-    place a rework round begins; it sets the round, so a retry changes nothing), `answerAnalyst`, `recordApproval` (the
-    Lead's `lessons`: required in the strict schema, no `maxItems`, parsed by `parseLessons`, never able to fail an
-    approval — `parseFinishArguments` fills them in — and never stored with the decision), and **Remember this**. Failure
-    signals aren't recorded yet.
+    replaced pull request; `pull_requests.rejection_prompt` makes it once), `answerAnalyst` and **Remember this**. Since
+    the four-agent team the pipeline records no rework or lessons signals (the Lead is retired and the Brain is being
+    removed). Failure signals aren't recorded yet.
   - **The librarian's model has no tools and no write access**: one structured call (`structuredReply`, request knobs only from
     `agent-request-params.ts`) on the Lead's pause and budget, API keys only, fast tier to learn and balanced to
     bootstrap, never a model id in code. Its answer is believed in nothing: `lib/librarian.ts` checks cited signals,
@@ -1037,12 +1084,14 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     Text posted to GitHub goes in code spans or blocks, and signals are cited by reference, not quoted.
   - Timestamps shown to the owner are written with `new Date()` (the columns' `defaultNow()` reads back shifted).
 - **Pull Requests** (`/dashboard/[id]/pull-requests`): the page calls `refreshOpenPullRequests` (picks up merges/closes
-  made on GitHub), then renders `PullRequestsView`: approval (the Lead), tests and risk chips. **Merge** only for PRs
-  the Lead approved and tests passed.
+  made on GitHub), then renders `PullRequestsView`: Tests, Review (the Reviewer's decision) and risk chips. **Merge**
+  only for PRs whose tests passed and the Reviewer approved.
 - **Metrics** (`/dashboard/[id]/metrics`, `?days=` 7 / 30 / 90): runs *started* in the period. The math is pure and
   tested (`summarizeRuns`); success rate = delivered / (delivered + failed), cost per delivered card = all spend in
-  the period / delivered. A rework round's cause: CI if that round's CI failed, else the Lead if its approval result
-  in the agent log says it sent the work back, else the tests. Charts are ranked one-hue bars (`BarList`,
+  the period / delivered. A rework round's cause is the one the run recorded (`agent_runs.rework_causes`: CI, the
+  Tester, the Reviewer); older runs: CI if that round's CI failed, else a review if the retired Lead's result in the
+  agent log sent it back, else the tests. **By difficulty** (`summarizeByDifficulty`): spend, delivered and cost per
+  delivered card for easy, medium and hard. Charts are ranked one-hue bars (`BarList`,
   `bg-brand-emphasis`) with every value printed, so no hover is needed; outcomes carry an icon and a label.
 - **Activity feed** (`lib/activity.ts`): `agent_activity` rows, cards people created (`tasks.created_by_id`) and
   people's card moves, edits and removals (`task_events`, logged by the board actions after the change is saved),
@@ -1100,7 +1149,7 @@ generated in the data folder). A new variable goes in `docs/setup.md`, `.env.exa
 | `TECHTEAM_PORT`, `TECHTEAM_INNGEST_PORT` | Ports of the app and the Inngest Dev Server for `start:local` and `doctor` (defaults 3000 and 8288). `npm run dev` always uses the defaults. |
 | `GITHUB_CLIENT_ID` | Optional. Client id of the GitHub OAuth App used for sign-in (Device Flow enabled); default: the project's app (`lib/github-client-id.ts`). Public; there is no client secret and no callback URL. |
 | `TOKEN_ENCRYPTION_KEY` | Optional. Encrypts GitHub tokens and AI provider keys (`openssl rand -base64 32`); unset, a key is generated in `<TECHTEAM_DATA_DIR>/encryption.key`. Moving to another computer needs that file (or this value), otherwise reconnect GitHub and re-enter the AI keys. |
-| `TECHTEAM_DATA_DIR` | Where files (logos, screenshots, references) are kept: `<dir>/files`, and the Developer's git clones and worktrees (`<dir>/repos`, `<dir>/worktrees`). Default `~/.techteam/data`. |
+| `TECHTEAM_DATA_DIR` | Where files (logos, screenshots, references) are kept: `<dir>/files`, and the Builder's git clones and worktrees (`<dir>/repos`, `<dir>/worktrees`). Default `~/.techteam/data`. |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | Optional fallback for a company the owner saved no account key for (Settings → AI). |
 | `SANDBOX_DOCKER_HOST`, `SANDBOX_IMAGE` | Agent sandboxes: a remote Docker host (`ssh://…` to a VPS set up with `deploy/setup.sh`, or the local socket on it). Unset: this computer's Docker (after `npm run sandbox:setup`), else Settings → Sandbox can't be switched on. `TECHTEAM_SANDBOX=off` switches the sandbox off (not in `.env.example`). |
 | `SANDBOX_PREVIEW_DOMAIN`, `SANDBOX_BROWSER_IMAGE` | PR previews at `pr-<n>-<random>.<domain>` (wildcard DNS to the sandbox host) and the sandbox browser image (the Tester's browser, link captures). Unset domain: previews can't be switched on. |

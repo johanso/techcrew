@@ -115,11 +115,16 @@ erDiagram
         int task_id FK
         text status
         text stage "phase"
-        jsonb brief
-        jsonb review
-        jsonb security_report
-        jsonb approval "Lead + final risk"
+        jsonb brief "the Planner's"
+        text difficulty
+        text builder_model
+        jsonb review "unused"
+        jsonb security_report "unused"
+        jsonb approval "unused"
+        jsonb reviewer_report "Reviewer + final risk"
+        jsonb security_pass
         jsonb test_report
+        jsonb rework_causes
         jsonb ci
         jsonb pending_merge "unused"
         int rework_rounds
@@ -161,7 +166,7 @@ erDiagram
         serial id PK
         int run_id FK
         int number
-        text review_status "Lead's decision"
+        text review_status "Reviewer's decision"
         text risk "low | medium | high"
         text test_status
     }
@@ -222,13 +227,13 @@ A workspace is bound to **exactly one** GitHub repository, chosen at creation. O
 | `github_default_branch` | text | no | Snapshot at link time. |
 | `github_repo_private` | boolean | no | Snapshot at link time. |
 | `github_issues_synced_at` | timestamp | yes | Last successful issue sync, **minus 60 s** of overlap; passed to GitHub as `since`. `null` = never synced (the next sync imports all open issues). |
-| `agent_auto_pickup` | boolean | no | Default `false`. Settings → Agents: the analyst takes never-run Todo cards on its own. |
-| `agent_merge_mode` | text | no | Default `manual`. Settings → Agents → Merging (`MERGE_MODES`): `manual`, `auto_low_risk` (merge on their own only when the Lead's final risk is low) or `auto` (merge once approval, tests and CI pass). Backfilled from v0.1's `agent_auto_merge` (true → `auto`) by migration 0005; that column was dropped in 0007. Unknown values read as `manual`. |
+| `agent_auto_pickup` | boolean | no | Default `false`. Settings → Agents: the Planner takes never-run Todo cards on its own. |
+| `agent_merge_mode` | text | no | Default `manual`. Settings → Agents → Merging (`MERGE_MODES`): `manual`, `auto_low_risk` (merge on their own only when the final risk is low) or `auto` (merge once approval, tests and CI pass). Backfilled from v0.1's `agent_auto_merge` (true → `auto`) by migration 0005; that column was dropped in 0007. Unknown values read as `manual`. |
 | `run_cost_cap_cents` | integer | no | Default `300` ($3). Settings → Spending limits: a card's run stops at this much API spend (`agent_runs.cost_micros`). Plan stages cost no money and ignore it. |
 | `monthly_cost_cap_cents` | integer | yes | Settings → Spending limits: the workspace's API spend this UTC month (`agent_activity.cost_micros`, all agents) at which runs stop and Run / auto pickup refuse. Null = no monthly cap. Migration 0025. |
 | `ai_fallback_order` | text[] | yes | Company ids (`PROVIDER_IDS`) in the order to try when one runs out of credit or of your Claude plan (Settings → AI → This workspace only). Null = OpenAI, Anthropic, OpenRouter. Read through `normalizeFallbackOrder`; companies it doesn't list follow in the built-in order. |
 | `ai_auto_failover` | boolean | no | Default `false`. Settings → AI providers: when a company runs out of credit mid-run and the other has a key, move the agents on it there and restart the stage. |
-| `sandbox_enabled` | boolean | no | Default `false`. Settings → Sandbox: the Developer and the Tester get the sandbox tools, the Developer `add_dependency` (migration 0009). |
+| `sandbox_enabled` | boolean | no | Default `false`. Settings → Sandbox: the Builder and the Tester get the sandbox tools, the Builder `add_dependency` (migration 0009). |
 | `verify_commands` | jsonb | yes | Settings → Checks: the ordered `[{ label, command }]` agents run to prove a change works (`lib/verify-config.ts`: at most 10, one line each). Prefilled from `package.json` scripts when the workspace is created; null = not set up. Automatic merge modes need at least one (`mergeDecision`). |
 | `sandbox_commands` | jsonb | yes | `{ install, test, build }` (each a command or null), saved with the switch, prefilled from `package.json`. See [sandbox.md](sandbox.md). |
 | `memory_mode` | text | no | Default `repo` (migration 0021). Brain → Settings (`MEMORY_MODES`): where the project's memory lives: `repo` (files under `.techteam/memory/` in the repository), `local` (`memory_notes` rows of this workspace) or `off` (agents get no memory, not even the owner's). Unknown values read as `repo`. |
@@ -268,7 +273,7 @@ A card on a workspace's Kanban board. Created in the app, or imported from a Git
 | `title` | text | no | | ≤ 120 characters when written by the app; GitHub titles are stored as-is. |
 | `description` | text | no | `''` | ≤ 5000 characters (GitHub bodies are truncated to that). |
 | `priority` | text | no | | `urgent` \| `high` \| `medium` \| `low`. |
-| `status` | text | no | | Column id: `todo` \| `in_development` \| `in_review` \| `testing` \| `done`. |
+| `status` | text | no | | Column id, in board order: `todo` \| `analysis` (Planning) \| `in_development` \| `testing` \| `in_review` \| `done`. |
 | `position` | integer | no | | Sort key within the column, ascending. **Not contiguous**: new cards take `min(position) - 1` (top, can go negative); a drag-and-drop rewrites the touched columns as `0..n-1`. |
 | `labels` | text[] | no | `'{}'` | Lowercase, trimmed, unique, ≤ 5 labels of ≤ 30 characters. |
 | `due_date` | date | yes | | Calendar date, handled as a `yyyy-MM-dd` string. |
@@ -278,7 +283,7 @@ A card on a workspace's Kanban board. Created in the app, or imported from a Git
 | `github_issue_url` | text | yes | | Link to the issue. |
 | `github_issue_state` | text | yes | | `open` \| `closed`, as last seen on GitHub. |
 | `github_updated_at` | timestamp | yes | | The issue's `updated_at` at the last sync; a sync only rewrites the card when GitHub's value is newer. |
-| `assignee_agent_id` | text | yes | | Agent role key (`agents.key`, set by **Run** — currently always `analyst`). |
+| `assignee_agent_id` | text | yes | | Agent role key (`agents.key`, set by **Run** — the Planner, `analyst`, then each stage's agent). |
 | `removed_at` | timestamp | yes | | Set by **Remove task**. Removed rows are hidden everywhere but kept (see below). |
 | `created_at`, `updated_at` | timestamp | no | `now()` | |
 
@@ -321,9 +326,11 @@ stays as a tombstone.
 
 ## agents
 
-One row per agent role per workspace. The six roles (`analyst`, `developer`, `reviewer`, `security`, `lead`,
-`tester`) are created on first use by `ensureDefaultAgents()` with the defaults in
+One row per agent role per workspace. The four roles (`AGENT_KEYS`: `analyst` = Planner, `developer` = Builder,
+`tester`, `reviewer`) are created on first use by `ensureDefaultAgents()` with the defaults in
 [`lib/agent-config.ts`](../lib/agent-config.ts); roles added later are created in existing workspaces the same way.
+Rows of the retired `security` and `lead` roles (`RETIRED_AGENT_KEYS`, the six-agent team) are never created again
+but kept: their activity and spend still point at them. Every list of members skips them.
 
 | Column | Type | Null | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -336,7 +343,7 @@ One row per agent role per workspace. The six roles (`analyst`, `developer`, `re
 | `provider_models` | jsonb | no | `{}` | The agent's model per provider (`{ openai, anthropic }`), so a provider switch and back restores it. |
 | `skills` | text[] | no | `{}` | Old per-agent permission ids (`permissions` in Drizzle; v0.1 name). **Unused** since the restructure (no permissions or Trust Score); kept so the dev database stays shared with older branches, dropped in a later migration. |
 | `monthly_budget_cents` | integer | no | | **Unused** since the restructure (replaced by the workspace's spending limits); new rows get `5000`. Dropped in a later migration. |
-| `max_turns` | integer | yes | | Model turns per pipeline stage (3–100). `null` = role default (`AGENT_ROLES[key].defaults.maxTurns`: analyst 12, developer 40, reviewer 15, security 15, lead 8, tester 12). |
+| `max_turns` | integer | yes | | Model turns per pipeline stage (3–100). `null` = role default (`AGENT_ROLES[key].defaults.maxTurns`: Planner 12, Builder 40, Tester 12, Reviewer 15). |
 | `enabled` | boolean | no | `true` | Paused agents can't be Run; a running stage stops at its next turn. |
 | `trust_score` | integer | yes | | The old Trust Score (0–100). **Unused** since the restructure (no permissions or Trust Score); kept so the dev database stays shared with older branches, dropped in a later migration. |
 | `trust_report` | jsonb | yes | | The old Trust Score report. **Unused** since the restructure (no permissions or Trust Score); kept so the dev database stays shared with older branches, dropped in a later migration. |
@@ -547,18 +554,23 @@ shows each card's latest run.
 | `task_id` | integer | no | | → `tasks.id`, cascade. Indexed with `started_at`. |
 | `trigger` | text | no | | `manual` (Run) or `auto` (auto pickup). |
 | `status` | text | no | | `RUN_STATUSES`: `queued`, `running`, `awaiting_merge`, `completed`, `needs_info`, `failed`, `cancelled`. |
-| `stage` | text | yes | | The current phase, `RUN_STAGES`: `analysis`, `development`, `review` (Reviewer and Security in parallel), `approval` (Lead), `testing`, `merge`. |
+| `stage` | text | yes | | The current phase, `RUN_STAGES`: `analysis` (Planner), `development` (Builder, then the CI gate), `testing` (Tester), `review` (Reviewer), `merge`. Older runs may hold the retired `approval`: readers treat it as no phase. |
 | `branch` | text | yes | | `agent/<key>-<slug>` (suffix `-r<id>` if a previous run left that name; a previous run's branch with commits and no PR is continued instead). |
-| `brief` | jsonb | yes | | `AnalystBrief`: decision, summary, acceptance criteria, plan, relevant files, the references to follow (from v0.7), notes, question. |
-| `review` | jsonb | yes | | `ReviewReport` (Reviewer): verdict, summary, findings. |
-| `security_report` | jsonb | yes | | `SecurityReport` (Security, same round as `review`): verdict `pass`/`issues`, summary, findings with severity (critical…low), category (secrets, injection, permissions, dependencies, other), path, detail. |
-| `approval` | jsonb | yes | | `LeadDecision`: decision (`approve` / `request_changes`), final risk (`low`/`medium`/`high`, already raised to `riskFloor`), risk reasons, summary, required changes (source, path, detail). |
-| `test_report` | jsonb | yes | | `TestReport`: verdict, summary, checks (failed pre-checks included). Cleared when the Lead requests changes (that round's tests never ran). |
+| `brief` | jsonb | yes | | `AnalystBrief` (the Planner's): decision, summary, acceptance criteria (a checklist), plan, relevant files, the references to follow (from v0.7), notes, question, difficulty + reason. |
+| `difficulty` | text | yes | | The Planner's rating, `easy` \| `medium` \| `hard` (copied from the brief, migration 0026): picks the Builder's tier and whether the review gets a security pass; Metrics groups by it. |
+| `builder_model`, `builder_tier` | text | yes | | The model the Builder ran on and its tier (`builder_tier` null on the owner's plan). The Reviewer moves to another tier when its model is this one (migration 0026). |
+| `review` | jsonb | yes | | Unused since the four-agent team: the six-agent Reviewer's verdict. Kept for older runs; dropped in a later migration. |
+| `security_report` | jsonb | yes | | Unused since the four-agent team: the retired Security agent's report. Dropped in a later migration. |
+| `approval` | jsonb | yes | | Unused since the four-agent team: the retired Lead's decision. Dropped in a later migration. |
+| `reviewer_report` | jsonb | yes | | `ReviewerReport` of the latest round: verdict (the rule's, `reviewDecision`), final risk (raised to `riskFloor`), risk reasons, summary, prior findings (id, status, evidence), findings (id, category, severity blocker/should/nit, file, line, evidence, fix), security (areas checked, summary). Migration 0026. |
+| `security_pass` | jsonb | yes | | `SecurityPass` of the latest round when one was due: round, whether it ran, why it was due, summary, findings (critical/high, file, line, issue, fix). Migration 0026. |
+| `test_report` | jsonb | yes | | `TestReport` of the latest round: verdict (the rule's, `finalTestReport`), summary, checks (failed pre-checks and unreported verify commands included), and from the four-agent team criteria (criterion, evidence, proven), verify (label, passed, detail) and gaps (severity, detail). |
+| `rework_causes` | jsonb | yes | | What sent each round back, by round: `ci`, `tests` or `review` (`startRework`). Null before the first rework and on older runs. Migration 0026. |
 | `ci` | jsonb | yes | | `CiResult[]`, one per development round: state (waiting, passed, failed, none, timed_out), commit, number of checks, failing checks (name, conclusion, link) and those failing on the default branch too. Never logs. |
-| `pending_merge` | jsonb | yes | | Unused since the restructure ([improvement plan](improvement-plan.md) part 2): merges now happen in the Developer's local git worktree (`lib/git-workspace.ts`), so nothing is stored between tool calls. Kept (additive-only while the dev database is shared with older branches); dropped in a later migration. |
+| `pending_merge` | jsonb | yes | | Unused since the restructure ([improvement plan](improvement-plan.md) part 2): merges now happen in the Builder's local git worktree (`lib/git-workspace.ts`), so nothing is stored between tool calls. Kept (additive-only while the dev database is shared with older branches); dropped in a later migration. |
 | `rework_rounds` | integer | no | `0` | Development rounds after the first (max `MAX_REWORK_ROUNDS` = 2). |
-| `error` | text | yes | | Why it stopped, or the analyst's question (`needs_info`). Shown on the card. |
-| `answer` | text | yes | | The owner's answer to the analyst's question (`needs_info` runs, `answerCardAction`). Later runs of the card read it into their prompts. |
+| `error` | text | yes | | Why it stopped, or the Planner's question (`needs_info`). Shown on the card. |
+| `answer` | text | yes | | The owner's answer to the Planner's question (`needs_info` runs, `answerCardAction`). Later runs of the card read it into their prompts. |
 | `failure` | jsonb | yes | | `RunFailure`, the stop as data the UI can act on: `{ kind: "out_of_credit", provider }` (board notice, switch and retry). Cleared when a stage starts. |
 | `cost_micros` | integer | no | `0` | Model spend of the whole run (API only). Per-agent spend stays in `agent_activity`. |
 | `waiting` | jsonb | yes | | `RunWaiting` while the run sleeps until the owner's plan resets (`{ kind: "plan_limit", cli, until }`); cleared on wake and when the run ends. |
@@ -580,7 +592,7 @@ history on every turn.
 | --- | --- | --- | --- | --- |
 | `id` | serial | no | | Primary key. |
 | `run_id` | integer | no | | → `agent_runs.id`, cascade. |
-| `conversation` | text | no | | `<agent stage>:<rework round>`, e.g. `development:1`, `security:0`. |
+| `conversation` | text | no | | `<agent stage>:<rework round>`, e.g. `development:1`, `review:0`. |
 | `seq` | integer | no | | Position in the conversation. **Unique with `run_id`, `conversation`**: a retried turn overwrites its own rows. |
 | `message` | jsonb | no | | The provider's message param, verbatim: Anthropic (thinking blocks must go back unchanged) or Chat Completions (OpenRouter; tool calls and `reasoning_details` go back unchanged). A reference image an agent read is stored as a placeholder (`techteam-reference:<id>`), never as base64; each request loads it from local storage again (`lib/reference-images.ts`). |
 | `created_at` | timestamp | no | `now()` | |
@@ -594,7 +606,7 @@ stage ends. Read by `getTaskRunLog` (lib/agent-runs.ts) for the board's "View ag
 | --- | --- | --- | --- | --- |
 | `id` | serial | no | | Primary key. |
 | `run_id` | integer | no | | → `agent_runs.id`, cascade. |
-| `stage`, `round`, `turn`, `seq` | text / int / int / int | no | | Position. `stage` is the agent stage (`AGENT_STAGES`: `analysis`, `development`, `review`, `security`, `approval`, `testing`), so the parallel Reviewer and Security never share a position. **Unique together with `run_id`**: a retried Inngest step rewrites its rows. The stage's end row uses `seq` 1000. |
+| `stage`, `round`, `turn`, `seq` | text / int / int / int | no | | Position. `stage` is the agent stage (`AGENT_STAGES`: `analysis`, `development`, `testing`, `review`; older runs also `security` and `approval`, shown by name). **Unique together with `run_id`**: a retried Inngest step rewrites its rows. The stage's end row uses `seq` 1000. |
 | `tool` | text | no | | Tool name (`read_file`, `write_file` …), or `result` / `stopped`. |
 | `target` | text | yes | | The path, prefix or query the call was about. |
 | `ok` | boolean | no | | False when the tool answered with an error, or the stage stopped. |
@@ -621,7 +633,7 @@ The header bell. One row per event for the workspace's owner ([lib/notifications
 
 ## pull_requests
 
-Pull requests the Developer opened. One per run; rework rounds push to the same PR.
+Pull requests the Builder opened. One per run; rework rounds push to the same PR.
 
 | Column | Type | Null | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -631,8 +643,8 @@ Pull requests the Developer opened. One per run; rework rounds push to the same 
 | `number`, `github_id`, `url` | int / bigint / text | no | | The GitHub PR. |
 | `title`, `head_branch`, `base_branch` | text | no | | |
 | `state` | text | no | | `open`, `merged`, `closed`. Refreshed from GitHub on the Pull Requests page. |
-| `review_status` | text | no | `pending` | The Lead's decision: `pending`, `approved`, `changes_requested`. Reset to `pending` on rework. |
-| `risk` | text | yes | | The Lead's final risk: `low`, `medium`, `high`. Null until approval; reset on rework. |
+| `review_status` | text | no | `pending` | The Reviewer's decision: `pending`, `approved`, `changes_requested`. Reset to `pending` on rework. |
+| `risk` | text | yes | | The final risk (the Reviewer's, raised to the floor): `low`, `medium`, `high`. Null until reviewed; reset on rework. |
 | `test_status` | text | no | `pending` | `pending`, `passed`, `failed`. |
 | `merge_error` | text | yes | | Why the last merge attempt was blocked; kept when a run takes the PR over (its brief says why), cleared once that run pushes its work and on merge. |
 | `follow_up_task_id` | integer | yes | | → `tasks.id`, `SET NULL`. The Tester's card for a blocked merge (one per PR). Running it continues on this PR; the merge moves it to Done with `task_id`'s card. |
@@ -647,7 +659,7 @@ enforced by the server-side validators in `lib/board.ts` (`parseCardInput`, `par
 an unknown `status` (e.g. after renaming a column), `getBoardData` shows it in **Todo** rather than hiding it.
 
 Agent ids (`assignee_agent_id`, `agents.key`) are the role keys in `AGENT_KEYS`
-([`lib/agent-config.ts`](../lib/agent-config.ts)): `analyst`, `developer`, `reviewer`, `security`, `lead`, `tester`. An unknown id renders
+([`lib/agent-config.ts`](../lib/agent-config.ts)): `analyst`, `developer`, `tester`, `reviewer`, plus the retired `security` and `lead` on older rows. An unknown id renders
 as unassigned. `model` is validated by its shape in `parseAgentConfigInput`
 (`isModelId`), and a new model must be one the catalog offers now (`saveAgentAction`).
 Skill `type`, `load` and `source` values live in [`lib/agent-skills-config.ts`](../lib/agent-skills-config.ts); note `type`,

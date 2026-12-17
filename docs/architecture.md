@@ -61,7 +61,7 @@ components/
   board/                     Kanban board, cards, columns, dialog, filters, GitHub sync UI, agent log panel,
                              out-of-credit notice
   ai-team/                   AI Team: agent cards (faces, live working state), configure dialog, trust, spend and
-                             skills panels, live process (six steps per card in flight), live team polling
+                             skills panels, live process (four steps per card in flight), live team polling
   skills/                    Agent skills UI: Settings library + upload, badges, findings, agent checkboxes
   settings/                  Settings forms: automation, API keys, Claude plan, fallback order, sandbox (commands + Test the sandbox)
   app-header.tsx, brand.tsx  Top bar for /workspaces pages; product mark + APP_NAME
@@ -102,17 +102,22 @@ lib/                         Server logic (most files start with `import "server
   agent-ai.ts                Config AI (OpenAI, else Anthropic, else OpenRouter): instruction drafting, AI trust review
   agent-run-config.ts        Pipeline phases and agent stages, run statuses, report types, risk floor, merge
                              decision (shared client/server)
-  live-process.ts            Live process mapping: a run in flight → six steps (pure, shared client/server)
+  live-process.ts            Live process mapping: a run in flight → four steps (pure, shared client/server)
   agent-runs.ts              agent_runs persistence, card placement, auto-pickup query
-  agent-pipeline.ts          Stage work: prompts, stage start/turns, branch, PR, review/security/approval/test recording
+  agent-pipeline.ts          Stage work (Planner → Builder → CI → Tester → security pass → Reviewer): prompts, stage
+                             start/turns and models, branch, PR, test and review recording (the rules + PR comments)
+  stage-results.ts           Pure: each stage's finish tool (strict schema) and how its arguments are read back
+  team-models.ts             Pure: the stage's model (Planner fast tier, Builder by difficulty, Reviewer ≠ Builder)
+  diff-scan.ts               Pure: deterministic scan of a diff's added lines for secrets and risky patterns
+  security-checklist.ts      Pure: the security pass's checklist, prompt, schema and parser
   agent-loop.ts              One model turn with function tools (OpenAI Responses, Anthropic Messages or OpenRouter
                              Chat Completions)
   agent-simulated.ts         Scripted agents for AGENTS_SIMULATED=true
-  agent-tools.ts             Agent tools, chosen by the stage and the environment: the Developer's on its local worktree,
+  agent-tools.ts             Agent tools, chosen by the stage and the environment: the Builder's on its local worktree,
                              the others' on the GitHub API; search_skill/read_skill; list_references/read_reference
   repo-paths.ts              Which paths agents may write (protected paths, manifests, lockfiles)
   worktree-paths.ts          A tool's path resolved inside the worktree (no link, nothing in .git)
-  git-workspace.ts           The Developer's git working copy: bare partial clone per workspace, worktree per run,
+  git-workspace.ts           The Builder's git working copy: bare partial clone per workspace, worktree per run,
                              sandbox tarball from the working tree, git merge, one commit + push per round, cleanup
   git-workspace-config.ts    Pure: folders, git argv/env (token only in the environment), push target, merge rules
   pull-request-continuation.ts  Pure: which open PR a new run continues, and the brief that says so

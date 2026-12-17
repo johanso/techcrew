@@ -1,8 +1,8 @@
 # TechTeam
 
 An AI software team that works on your GitHub repository. You link **one repository per workspace**; its issues land on
-a Kanban board, and a team of AI agents (Analyst, Developer, Reviewer, Security, Lead, Tester) takes each card from
-analysis to a reviewed, tested, merged pull request. TechTeam runs **on your own computer**, for one user: your data
+a Kanban board, and a team of four AI agents (Planner, Builder, Tester, Reviewer) takes each card from
+planning to a tested, reviewed, merged pull request. TechTeam runs **on your own computer**, for one user: your data
 stays in a folder you own, and the only remote services are GitHub and the AI companies you choose.
 
 > Version 0.10.0 is the latest release. What changed: [CHANGELOG.md](CHANGELOG.md). What is real and what
@@ -12,11 +12,13 @@ stays in a folder you own, and the only remote services are GitHub and the AI co
 
 1. You sign in with GitHub, create a workspace and pick a repository you can push to.
 2. Its open issues appear on the board; you can also create cards in the app.
-3. Press **Run** on a card (or let auto pickup take Todo cards): the Analyst writes a brief, the Developer commits on an
-   `agent/...` branch and opens a pull request.
-4. CI runs on the pull request; Reviewer and Security look at the diff in parallel; the Lead approves or sends it back,
-   and rates the risk.
-5. The Tester checks it, then it merges by itself or waits for you, depending on the merge mode (default: you merge).
+3. Press **Run** on a card (or let auto pickup take Todo cards): the Planner writes the acceptance criteria and rates the
+   card's difficulty, which picks the Builder's model; the Builder commits on an `agent/...` branch and opens a pull
+   request.
+4. CI runs on the pull request; the Tester runs your checks and maps every acceptance criterion to its proof; the
+   Reviewer reviews correctness, security and scope (with an extra security pass on sensitive or hard changes), rates
+   the risk and approves or sends blockers back.
+5. Then it merges by itself or waits for you, depending on the merge mode (default: you merge).
 6. Agents run on your **Claude plan** (through Claude Code) and/or your **API keys** (OpenAI, Anthropic, OpenRouter), with a
    fallback order for when a plan or credit runs out. They never write to the default branch.
 

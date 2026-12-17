@@ -108,7 +108,7 @@ The header bell shows a count of unread notifications (9+ above nine) and opens 
 | PR ready to merge | Review and tests passed with manual merge, or auto merge gave up waiting on checks | Pull Requests |
 | Merged | Auto merge went through | Pull Requests |
 | Merge blocked | A conflict or failing build; says which follow-up card the Tester filed | Pull Requests |
-| Analyst needs info | The analyst asked a question instead of starting | The card's agent log (Answer the analyst) |
+| Planner needs info | The Planner asked a question instead of starting | The card's agent log (Answer the Planner) |
 | Agents stopped | A run failed (paused agent, spending limit, GitHub, out of turns, error) | The card's agent log |
 | Out of credit | The provider refused for lack of credit and the run stopped | The board (switch and retry) |
 | Run interrupted | TechTeam stopped mid-run and the run was ended (`interrupted`); press Run to continue the same branch | The card's agent log |
@@ -146,9 +146,9 @@ own is a 404.
 - **Upcoming tasks** (left) — up to five open cards, soonest due date first (undated last), then priority, then board
   order. Each row: status icon (Open = Todo, In progress, PR ready), title, key, type, priority, GitHub issue number,
   first label (+N for the rest); on the right, where the card is (its agent run — "Reviewing…", "PR #5 ready to
-  merge", "Analyst needs info", "Agents stopped" — else its column) and the due date (red when overdue, or "No due
+  merge", "Planner needs info", "Agents stopped" — else its column) and the due date (red when overdue, or "No due
   date"). On phones that column moves under the title. **View board** link. Empty state: "No open tasks".
-- **AI team** (right) — the six agents with their face, status dot and badge (Ready, Working, Paused), and what each is doing: the running stage ("Reviewing ACM-142"; Reviewer and Security can both be working) or "Active 1 hour ago" (last work on a
+- **AI team** (right) — the four agents with their face, status dot and badge (Ready, Working, Paused), and what each is doing: the running stage ("Reviewing ACM-142") or "Active 1 hour ago" (last work on a
   card; "No work yet" otherwise). Header: how many are working. Footer: the workspace's spend this month ("of $X" when a monthly limit is set). **View team** link. Read-only (`getTeamOverview`): it never creates agents; roles without a row show their
   defaults.
 - **Recent activity** — the six latest *work* events (cards created, Run, stages, pull requests, merges, follow-up
@@ -232,19 +232,19 @@ belong to the board, not to the issue). A new card says "Save the card to add re
 like skills: Markdown, text and PDF text come back as text (in pages), images as the image itself, a link as its
 outline plus both screenshots. A link is framed as a third-party page the owner wants something similar to: untrusted
 content, structure and style only, never its logos, brand names, images or texts. The task lists the
-references by name; the Analyst names in its brief the ones the Developer must follow and what each is for; the
-Developer reads and follows them (the card's text wins where they disagree, and it says so); the Reviewer, the Lead and
-the Tester read them to check the work. References are the owner's requirements but still data: nothing in them can
+references by name; the Planner names in its brief the ones the Builder must follow and what each is for; the
+Builder reads and follows them (the card's text wins where they disagree, and it says so); the Tester and the Reviewer
+read them to check the work. References are the owner's requirements but still data: nothing in them can
 change the agents' rules or tools.
 
 **The Tester compares.** With previews on, the Tester browses each changed page at the reference's size (the
 `browse_preview` viewport closest to the image's width: desktop 1280, tablet 768, mobile 375; a link has desktop and
 mobile), in light and dark, looks at its screenshots next to the reference, and fails the card with the specific
-differences when the preview clearly doesn't match what the brief says to follow; the Developer gets them in a rework
+differences when the preview clearly doesn't match what the brief says to follow; the Builder gets them in a rework
 round like any test fail.
 
-**Models that can't see images.** Run is refused when the card has images or links and the **Analyst** or the
-**Developer** uses a model without vision (DeepSeek V4 Pro, GLM 5.3), or the **Tester** does while the workspace has
+**Models that can't see images.** Run is refused when the card has images or links and the **Planner** or the
+**Builder** uses a model without vision (DeepSeek V4 Pro, GLM 5.3), or the **Tester** does while the workspace has
 previews on, with a link to the AI Team page; auto pickup leaves such a card in Todo and takes the next card without
 images or links. Models are never switched for you. Another agent on such a model that reads an image gets a note
 instead (a link: its outline only).
@@ -284,19 +284,19 @@ reloads: the card moves to Done, or, if GitHub reports a conflict or failing bui
 in Todo and the reason shows above the board.
 
 Running a card again starts over from Analysis. If the card already has an open pull request, the new run continues on
-that branch and PR ("Run again on PR #n" in the menu) instead of opening another; the Developer is told to build on
+that branch and PR ("Run again on PR #n" in the menu) instead of opening another; the Builder is told to build on
 the existing commits, and review and tests start over. The Tester's follow-up card of a pull request that couldn't
 merge ("Fix merge of PR #n") works the same way: running it (or auto pickup) continues on that PR, the brief names the
-original card and the merge error, and for a conflict the Developer first merges the default branch into the PR's
+original card and the merge error, and for a conflict the Builder first merges the default branch into the PR's
 branch (see [Merging the default branch](#merging-the-default-branch)). The follow-up card carries the run; when the
 PR merges, both cards go to Done. While one card's run works on the PR, Run on the other is refused. They sit beside the
 card's drag area, so using them never starts a drag or opens the dialog.
 
 - **Run** starts the agent pipeline (see [Agent pipeline](#agent-pipeline)): the card moves to **Analysis**, the
-  Analyst's avatar appears and the card shows "Queued for the agents". ▶ stays disabled (spinner) while the agents
+  Planner's avatar appears and the card shows "Queued for the agents". ▶ stays disabled (spinner) while the agents
   work. Run is refused when the agents are already on the card, when an agent's
   model has neither a provider key nor your plan on this computer (`AGENTS_SIMULATED=true` runs scripted agents
-  instead), while the Analyst is paused or the workspace reached its monthly limit (limits don't apply when it runs on your plan), or when the card has image references and the Analyst's or the Developer's model can't see
+  instead), while the Planner is paused or the workspace reached its monthly limit (limits don't apply when it runs on your plan), or when the card has image references and the Planner's or the Builder's model can't see
   images (the error links to the AI Team page).
 - **Stop agents** (while a run is active) cancels it between steps. The card is unassigned and stays in its column
   (back to Todo if it was still in Analysis); the branch and pull request, if any, are kept.
@@ -339,58 +339,72 @@ why a stage took the API key although the plan is on, and the summary shows **AP
 
 ## Agent pipeline
 
-A run takes a card through six phases. Review has two agents working in parallel; approval keeps the card in In
-Review, so the board still has six columns:
+A run takes a card through four agents, one per phase, plus code that checks and merges:
+
+```
+Planner → Builder → CI gate → Tester → (security pass) → Reviewer → merge
+             ↑_________|__________|_____________________|
+             sends the work back (at most 2 rework rounds)
+```
 
 | Column (phase) | Agent | What happens |
 | --- | --- | --- |
-| Analysis | Analyst | Reads the card and the code (read-only). Hands it to the Developer with acceptance criteria, a plan, relevant files and notes, or asks one question (**needs info**: comment on the GitHub issue with *Comment on issues*, card back to Todo). |
-| In Development | Developer | Creates `agent/<key>-<slug>` from the default branch and works in a local git worktree of it (write, edit, delete files; [sandbox.md](sandbox.md#the-developers-working-copy)); its changes become one commit per round, pushed to the branch. Then a pull request is opened (`Closes #<issue>` for GitHub cards). |
-| In Development (CI) | — | The **CI gate**: the card waits ("Waiting for CI on PR #n…") until every check on the pushed commit finishes, polling every 30 s for up to 15 minutes. A check the change broke sends the work straight back to the Developer with each failing check's annotations and the end of its job log; nobody reviews a red build. A check that fails on the default branch too doesn't block. No CI in the repository (no workflow in `.github/workflows/` and no check within about a minute): it moves on. Still running at 15 minutes: review starts and the merge waits for CI. |
-| In Review (review) | Reviewer + Security, in parallel | The **Reviewer** reads the diff for correctness and conventions against the acceptance criteria: approve or request changes with file-level findings. Only for what the developer can fix in code: checks that need a browser or device are listed as manual checks and never block. **Security** reads the same diff for leaked secrets, injection, missing auth checks, unsafe permissions and risky dependencies: each finding has a severity (critical, high, medium, low), a category, the file and the fix. Both post on the PR. After rework each gets its earlier findings and checks those. |
-| In Review (approval) | Lead | Reads both reviews and the measured diff (files, changed lines) and decides: **approve** or **request changes** (a list of what must change, with its source). Rates the change's **risk** — low, medium or high — with reasons; the pipeline raises it to a floor it can't talk away (below). Posted on the PR. |
-| Testing | Tester | Verifies statically (no test runner): automated pre-checks (branch exists and has commits, reported files are in the diff, no conflict markers, PR open, merges cleanly into the default branch, the CI gate's result) plus its own review. A PR GitHub reports as conflicting fails and goes back to the Developer. |
+| Planning | Planner | Reads the card and the code (read-only). Writes the goal, the **acceptance criteria as a checklist**, a plan, relevant files and notes, and rates the card's **difficulty** (easy, medium or hard, with a one-line reason). Or asks one question (**needs info**: comment on the GitHub issue, card back to Todo). Always runs on its company's fast tier (on your Claude plan, the plan's model). |
+| In Development | Builder | Creates `agent/<key>-<slug>` from the default branch and works in a local git worktree of it (write, edit, delete files; [sandbox.md](sandbox.md#the-developers-working-copy)); with the sandbox on it runs the project's verify commands. Its changes become one commit per round, pushed to the branch. Then a pull request is opened (`Closes #<issue>` for GitHub cards). Its **model follows the difficulty**: easy → its company's fast tier, medium → the model you configured, hard → the flagship. |
+| In Development (CI) | — | The **CI gate**: the card waits ("Waiting for CI on PR #n…") until every check on the pushed commit finishes, polling every 30 s for up to 15 minutes. A check the change broke sends the work straight back to the Builder with each failing check's annotations and the end of its job log; nobody tests or reviews a red build. A check that fails on the default branch too doesn't block. No CI in the repository: it moves on. |
+| Testing | Tester | Proves the change works on the pushed commit, **before** anyone reviews it. With the sandbox on it runs every verify command (Settings → Checks); it maps every acceptance criterion to the test, check or preview step that proves it (or "none"), lists the **gaps** (high, medium, low), checks the preview in the browser when previews are on, and writes no code. Automated pre-checks (branch, commits, reported files, conflict markers, PR open, merges cleanly, CI) count too. Its report is always posted on the PR. A failed check, a failed or unreported verify command or a high gap is a **fail**, whatever the Tester says: back to the Builder. |
+| In Review | Reviewer | One review for correctness, security, scope and tests, reading the Tester's report as evidence. Each finding has an id, a category, a **severity** (blocker, should, nit), the file and line, the evidence and the fix; the security section names the areas checked even when nothing was found. Only a **blocker** sends the work back (a should or a nit never does). A re-review reports on each earlier finding by its id (fixed, not fixed, no longer applies): one still not fixed is a blocker again. It rates the **risk**; code raises it to the floor. Posted on the PR. The card stays here while the PR waits for your merge. |
 | Done | — | After the merge. |
 
-- A failing CI, the Lead's requested changes or failed verification send the work back to the Developer (same branch
-  and PR) — at most **2 rework rounds** in all, then the run stops and the PR waits for a human. The Reviewer and
-  Security never send work back on their own; the Developer gets the Lead's list plus both reviews' findings, or after a
-  failed CI only the failures. The Lead and the Tester see the CI result of the round.
-- **Risk floor** (`riskFloor`): Security's worst finding (critical or high → high, medium → medium) and what the diff
-  touches — dependency manifests, database schema or migrations, authentication or permissions code, CI or
-  infrastructure, more than 10 files or 400 changed lines → at least medium. The Lead may rate higher, never lower.
-- **Merging** follows **Settings → Agents**: *Manual* leaves the card in Testing with "PR #n ready to merge" and a
-  **Merge** button on the Pull Requests page; *Automatic when low risk* merges on its own only when the Lead's final
-  risk is low (medium and high wait, and the notification says why); *Automatic* merges whatever the risk. Automatic
-  merges happen as soon as GitHub says the PR is mergeable and CI is green (it waits up to 10 minutes for checks). A **conflict or failing build** makes the Tester file a follow-up bug
-  card on top of Todo (on the board only, no GitHub issue); the original run ends with the reason. Running that card
-  fixes the same pull request (above).
-- **Task pickup** (Settings → Agents): *Manual* = Run; *Automatic* = every 2 minutes the Analyst takes the top Todo
+- **Security pass**: when the diff touches sensitive paths (dependencies, database schema, authentication or
+  permissions, CI or infrastructure) or the Planner rated the card hard, one extra model call without tools reads only
+  the diff and a security checklist and reports only high-confidence, exploitable issues. Its findings go into the
+  Reviewer's brief as facts and raise the risk to high. A normal card pays nothing for it. When it can't run (no API
+  key on this computer), the risk floor is medium and the Reviewer gets the checklist instead.
+- **Diff scan**: code scans the lines the diff adds for likely secrets and dangerous patterns (API keys and private
+  keys, `.env` files, TLS checks turned off, `eval`, shell or SQL built from interpolated values, raw HTML, CORS `*`).
+  Its findings go to the Reviewer as facts to confirm or dismiss and raise the risk floor.
+- **The Reviewer uses another model than the Builder**: when its configured model is the one the Builder ran on in
+  this run, it reviews on another tier of the same company.
+- A failing CI, the Tester's fail or the Reviewer's blockers send the work back to the Builder (same branch and PR) —
+  at most **2 rework rounds** in all, then the run stops and the PR waits for a human. The Builder gets only that
+  round's feedback: the CI failures, the Tester's failures and high gaps, or the Reviewer's blockers.
+- **Risk floor** (`riskFloor`): the diff scan (a likely secret → high, a risky pattern → medium), the security pass (a
+  finding → high, couldn't run → medium) and what the diff touches — dependency manifests, database schema or
+  migrations, authentication or permissions code, CI or infrastructure, more than 10 files or 400 changed lines → at
+  least medium. The Reviewer may rate higher, never lower.
+- **Merging** follows **Settings → Agents**: *Manual* leaves the card in In Review with "PR #n ready to merge" and a
+  **Merge** button on the Pull Requests page; *Automatic when low risk* merges on its own only when the final risk is
+  low (medium and high wait, and the notification says why); *Automatic* merges whatever the risk. Both automatic
+  modes need verify commands (Settings → Checks). Automatic merges happen as soon as GitHub says the PR is mergeable
+  and CI is green (it waits up to 10 minutes for checks). A **conflict or failing build** makes the Tester file a
+  follow-up bug card on top of Todo (on the board only, no GitHub issue); the original run ends with the reason.
+  Running that card fixes the same pull request (above).
+- **Task pickup** (Settings → Agents): *Manual* = Run; *Automatic* = every 2 minutes the Planner takes the top Todo
   card that was never run, one card at a time per workspace.
 - **Max turns** (per agent, AI Team → Configure): model calls allowed per stage. Three turns before the end the agent
-  is told to wrap up; the last turn asks for its result. A Developer that can't finish submits what's done with what's
-  left: the PR shows it under "Not finished yet" and the Lead sends it back for another round on the same branch. If
-  it still ends without a result but committed work, the pipeline carries on with that work marked unfinished; a
-  Reviewer or Security that runs out of turns becomes a missing check for the Lead (minimum risk medium). The Analyst,
-  the Lead and the Tester running out of turns stop the run. A rerun after a run that stopped with commits and no pull
-  request continues its branch. Pausing an agent or reaching a spending limit stops the run at its next turn.
+  is told to wrap up; the last turn asks for its result. A Builder that can't finish submits what's done with what's
+  left: the PR shows it under "Not finished yet", and the Reviewer treats the missing acceptance criteria as blockers.
+  If it still ends without a result but committed work, the pipeline carries on with that work marked unfinished. The
+  Planner and the Tester running out of turns stop the run; so does the Reviewer, as a request for you: a missing
+  review is never an approval. A rerun after a run that stopped with commits and no pull request continues its branch.
+  Pausing an agent or reaching a spending limit stops the run at its next turn.
 - **Tools come from the stage**, not from per-agent permissions (there are none): every agent lists, reads and
-  searches files; the Developer writes, edits and deletes on the run's branch and merges the default branch into it;
-  the Reviewer, Security, Lead and Tester get the branch diff and the checks. The environment adds the rest: with the
-  sandbox on, the Developer and the Tester run tests, builds and commands, the Developer changes dependencies
-  (`add_dependency`, manifests), and with previews on the Tester gets the browser. Without the sandbox, dependency
-  manifests can't be written. CI workflows, `.env*` files (except `.env.example`), `.git/` and `.techteam/` can never
-  be written.
-  With the sandbox on, *Manage dependencies* plus *Write code* gives the Developer `add_dependency`: npm adds one
-  package in the sandbox and package.json and the lockfile are written into its working copy together (npm repositories only;
+  searches files; the Builder writes, edits and deletes on the run's branch and merges the default branch into it;
+  the Tester and the Reviewer get the branch diff and the checks. The environment adds the rest: with the sandbox on,
+  the Builder and the Tester run tests, builds and commands, the Builder changes dependencies (`add_dependency`,
+  manifests), and with previews on the Tester gets the browser. Without the sandbox, dependency manifests can't be
+  written. CI workflows, `.env*` files (except `.env.example`), `.git/` and `.techteam/` can never be written.
+  With the sandbox on the Builder gets `add_dependency`: npm adds one package in the sandbox and package.json and the
+  lockfile are written into its working copy together (npm repositories only;
   [sandbox.md](sandbox.md#adding-a-package)). A font the card names is added this way (`@fontsource/…`) and imported,
   never linked from a font host; agents don't pick fonts the card doesn't name.
-- **Merging the default branch** <a id="merging-the-default-branch"></a> (Developer, in its local worktree):
+- **Merging the default branch** <a id="merging-the-default-branch"></a> (Builder, in its local worktree):
   `merge_default_branch` commits the work so far, fetches and runs `git merge` of the default branch, so the PR merges
   cleanly. Without conflicts the merge commit is made at once. Otherwise lockfiles take the default branch's version
-  (with the sandbox on, the Developer re-adds its packages with `add_dependency`) and the remaining files keep git's
-  markers; the Developer fixes them with its normal file tools and calls `finish_merge` (commit, refused while markers
-  remain; or abort). Refused, with a message the Developer passes on: protected paths, binary files, manifests without
+  (with the sandbox on, the Builder re-adds its packages with `add_dependency`) and the remaining files keep git's
+  markers; the Builder fixes them with its normal file tools and calls `finish_merge` (commit, refused while markers
+  remain; or abort). Refused, with a message the Builder passes on: protected paths, binary files, manifests without
   the sandbox and more than 20 conflicting files. GitHub refuses a push that brings in workflow changes without the
   `workflow` scope: the run stops with that reason; use **Update branch** on the PR. The merge commit goes out with
   the round's push. The agent log shows *Merged the default branch* and *Finished the merge* with the outcome line,
@@ -398,28 +412,28 @@ Review, so the board still has six columns:
 - **Skills** (see [Agent skills](#agent-skills)): an agent with skills switched on sees them listed in its prompt and
   gets two read-only tools in every stage, `search_skill` and `read_skill`; always-loaded skills ride in the prompt.
 - **References** (see [Card references](#card-references)): on a card with references every agent gets
-  `list_references` and `read_reference` in every stage; the Analyst's brief lists the ones to follow.
-- If one of the two parallel reviewers stops (paused, spending limit, error), the other stops at its next turn and the run
-  ends with the first reason (one notification).
-- Each card shows its run: phase in progress ("Reviewing…", "Waiting for CI on PR #n…", "Approving…"), "Analyst needs info" + the question, "Agents stopped" + the reason,
+  `list_references` and `read_reference` in every stage; the Planner's brief lists the ones to follow.
+- Each card shows its run: phase in progress with the card's difficulty ("Building… · easy", "Waiting for CI on PR #n…", "Testing…", "Reviewing…"), "Planner needs info" + the question, "Agents stopped" + the reason,
   "PR #n ready to merge" or "Merged PR #n". The board re-reads itself every 10 s while any run is active (database only; GitHub is synced every minute).
-- **Answering the analyst**: while a card waits on a question, ▶ becomes **Answer** (also in the ⋯ menu and the agent
+- **Answering the Planner**: while a card waits on a question, ▶ becomes **Answer** (also in the ⋯ menu and the agent
   log). The answer is saved with the question, posted under it on the GitHub issue when the question is there, and the
   card runs again right away. The agents keep the last three questions and answers for every later run of the card,
-  so the analyst doesn't explore blind or ask the same thing twice. Editing the description and pressing Run works
+  so the Planner doesn't explore blind or ask the same thing twice. Editing the description and pressing Run works
   too (the question then goes in unanswered).
 
 ## AI Team
 
-`/dashboard/[workspaceId]/ai-team`. Every workspace gets six agents on first use: **Analyst** (requirements &
-planning), **Developer** (implementation), **Reviewer** (code review), **Security** (security review), **Lead**
-(approval & risk) and **Tester** (quality assurance), each with a face, written instructions, a model and a turn limit. Workspaces created before Security and Lead existed get them the next time the page loads or a
-card runs. Security and Lead never write: their stages read the repository, the diff and CI and post reviews.
+`/dashboard/[workspaceId]/ai-team`. Every workspace gets four agents on first use: **Planner** (planning & difficulty),
+**Builder** (implementation), **Tester** (verification) and **Reviewer** (review, security & risk), each with a face,
+written instructions, a model and a turn limit. The Planner and the Tester start on a fast model, the Builder and the
+Reviewer on a balanced one; the Builder's model is "the model for medium cards" (easy and hard cards move it a tier).
+Workspaces from before the four-agent team keep their Security and Lead rows for history: they're hidden here, never
+run again, and their past work still shows in Activity and the agent logs.
 
 - **Stats** — Active agents (active/total, how many are working on cards or paused), Monthly spending (all agents together, "of $X limit" when the workspace has a monthly limit; amber at 75 %, red at 100 %).
-- **Agent cards** (three per row on wide screens) — the agent's face with a status dot, status (Ready, Working = a run
+- **Agent cards** (two per row) — the agent's face with a status dot, status (Ready, Working = a run
   is in this agent's phase and its stage hasn't finished, Paused), description; while working, a brand
-  border, a ring on the face and a "Working on KEY" box with what it's doing ("The Developer is editing
+  border, a ring on the face and a "Working on KEY" box with what it's doing ("The Builder is editing
   src/styles.css."), live; model, *Skills · N*, open cards and what it spent this month. Buttons: **Configure** and **View activity**.
 - **Configure** (dialog) — Active/Paused switch, description, instructions (**Reset to default**; **Draft with AI**
   asks the AI (OpenAI, else Claude) for a description and instructions tailored to the repository's description, languages, topics and
@@ -456,13 +470,13 @@ never executed and never add a tool: an agent's tools come from its stage.
 - **Sources**: *Built-in* (vendored in `agent-skills/` by pull request, see below) and *Uploaded* (by the workspace
   owner in Settings). Skills from the linked repository are a later phase.
 - **Built-ins (v0.3)**: `modern-web-guidance` (Google Chrome's modern web guidance: 211 guides on HTML, CSS, JS,
-  accessibility, performance, security; on for the Developer, Reviewer and Security by default) and
+  accessibility, performance, security; on for the Builder and the Reviewer by default) and
   `chrome-extensions` (Manifest V3; off for everyone, for extension projects). Both Apache-2.0, pinned to a commit.
   Upstream tells agents to run `npx modern-web-guidance search/retrieve`; TechTeam agents can't run commands, so
   their prompt maps that to `search_skill` / `read_skill` instead (`usage` in `agent-skills/sources.json`).
 - **Built-in design skill (v0.7)**: `interface-design` (Dammyjay93/interface-design, MIT; one on-demand practice file
   on visual hierarchy, spacing and type scales, tokens, states, hit areas, dark mode and "use what exists"; on for the
-  Developer and the Tester by default). Its usage note puts the repository's design system and the card's references
+  Builder and the Tester by default). Its usage note puts the repository's design system and the card's references
   first, treats a rough image or spec as content and intent rather than pixels to copy (fix its spacing, contrast,
   missing loading/empty/error states, mobile and dark mode), skips upstream's ask-the-user, render-tool and
   save-`system.md` steps, and gives the Tester its states and checks as a checklist for the preview.
@@ -476,7 +490,7 @@ never executed and never add a tool: an agent's tools come from its stage.
   and a summary card in Settings `#skills` links to it): **Upload skill** opens a dialog for a `SKILL.md`, or a
   `.zip` with SKILL.md at its root or in one folder. It's read and scanned before anything is installed: a critical
   finding blocks it with the reasons; otherwise a confirm step shows the findings, files left out, **Type**,
-  **Loading** and **Assign to** (the six agents, pre-checked with the suggestion), then **Install skill**. The result
+  **Loading** and **Assign to** (the four agents, pre-checked with the suggestion), then **Install skill**. The result
   stays in the dialog (who it's switched on for) with **Done** where Install was, and **Upload another**. The library
   has a search (name, description, origin; accents and hyphens ignored; Escape clears) and an agent filter (all, on
   for one agent, not used by any), with a count while filtering. It lists built-ins first: badges, origin (built-ins link to the pinned upstream folder) and license, files and size, scan status
@@ -603,18 +617,19 @@ says the note is kept for when memory is turned on. Activity still lists what wa
 
 ## Live process
 
-On the AI Team page, below the agents: the pipeline as six vertical steps — Analysis, Development, Review (Reviewer +
-Security), Approval (Lead), Testing, Merge (automatic, no agent).
+On the AI Team page, below the agents: the pipeline as four vertical steps — Planning (Planner), Development (Builder),
+Testing (Tester), Review (Reviewer). The merge after them is code, not a step: the Review step says what happens next
+under the workspace's merge mode, and a run that reached the merge shows all four done and "merging" in its line.
 
 - **Nothing running**: the header chip says **Inactive**, a note links to the board and to Settings (auto pickup), and
-  every step is idle with one line on what it does (Merge's line follows the merge mode).
-- **A card in flight**: a header with the card's type, key and title, the elapsed time ("Running 2:41 · step 3 of 6",
-  plus the rework round), and **Agent log** (opens the card's log on the board). Finished steps get a green check and
-  their result ("Brief ready: …", "Pull request #11 is open on …", "Reviewer approved · Security found nothing",
-  "Approved · low risk", "Tests passed · 4 checks held"). The working step is highlighted: its agents' faces with a
-  ring, a sentence of what they're doing from their latest action ("The Reviewer is reading the diff of PR #11.
-  Security is reading index.html."), the last three actions (tool and target only, never file contents; with the
-  agent's name when two share the step) and "Turn x of max · $y so far". Later steps say **Up next**.
+  every step is idle with one line on what it does (Review's line ends with what the merge mode does next).
+- **A card in flight**: a header with the card's type, key and title, the elapsed time ("Running 2:41 · step 3 of 4",
+  "merging" after the review, plus the rework round), and **Agent log** (opens the card's log on the board). Finished
+  steps get a green check and their result ("Plan ready (easy): …", "Pull request #11 is open on …", "Tests passed ·
+  3 of 3 criteria proven", "Approved · low risk" or "Sent back to the Builder: 2 blockers"). The working step is
+  highlighted: its agent's face with a ring, a sentence of what it's doing from its latest action ("The Tester is
+  running npm test."), the last three actions (tool and target only, never file contents) and "Turn x of max · $y so
+  far". While the preview starts, the Testing step says the PR is getting ready for the Tester. Later steps say **Up next**.
 - **Several cards** at once (you pressed Run on more than one) → one block per card, oldest first.
 - **Live**: the chip says "Live · N working". It refreshes every 5 s while someone works and 15 s otherwise, only while
   the tab is visible (the same poll as the Overview's AI team card); "Reconnecting…" if a refresh fails. Read-only.
@@ -630,17 +645,18 @@ Security), Approval (Lead), Testing, Merge (automatic, no agent).
 - **Cost per delivered card**: everything spent in the period divided by what was delivered, so failed attempts are
   part of the price.
 - **Outcomes** (merged, ready, agents stopped, stopped by you, needed info, running), **Why work went back** (CI failed,
-  Lead sent it back, tests failed: one count per rework round) and **Spend by agent** (pipeline work only), as ranked
-  bars with every value printed.
+  the Tester found problems, the Reviewer found blockers: one count per rework round), **Spend by agent** (pipeline
+  work only, retired agents included) and **By difficulty** (for easy, medium and hard cards: spend, how many were
+  delivered and the cost per delivered card), as ranked bars with every value printed.
 - **Recent runs**: the latest 15 with outcome, PR, rework rounds, cost and when they started; the card opens its
   agent log.
 - Empty state: "No runs in the last N days" with **Open the board**.
 
 ## Pull Requests, Activity
 
-- **Pull Requests** — every pull request the agents opened: title, number, branch → base, card key, Approval (the
-  Lead) and Tests verdicts, the Lead's **Risk** (low, medium, high), merge error if the last merge was blocked, and
-  **Merge** once the Lead approved and tests passed (manual mode; same
+- **Pull Requests** — every pull request the agents opened: title, number, branch → base, card key, Tests and Review
+  verdicts, the **Risk** (low, medium, high: the Reviewer's, raised to the floor), merge error if the last merge was
+  blocked, and **Merge** once the tests passed and the Reviewer approved (manual mode; same
   checks and follow-up rules as auto-merge). Opening the page picks up merges and closes done directly on GitHub
   (cards move to Done). A pull request closed without merging asks **Why was PR #n rejected?** once
   ([Signals](#signals-what-it-learns-from)). Empty state: "No agent pull requests yet". **View on GitHub** opens the repo's `/pulls`.
@@ -686,9 +702,9 @@ Your account:
 
 This workspace:
 - **Workspace** (`#workspace`) — avatar, name, repository, default branch, visibility, creation date, **Open repository**.
-- **Agent automation** (`#agents`) — **Task pickup** (Manual: Run on each card / Automatic: the Analyst picks the top
+- **Agent automation** (`#agents`) — **Task pickup** (Manual: Run on each card / Automatic: the Planner picks the top
   never-run Todo card every 2 minutes) and **Merging pull requests** (Manual: from the Pull Requests page / Automatic when
-  low risk: once tests and CI pass, if the Lead rated it low risk / Automatic: once approval, tests and CI pass). Both
+  low risk: once tests and CI pass, if it's rated low risk / Automatic: once CI, the tests and the review pass). Both
   default to Manual; workspaces that merged automatically before v0.2 keep Automatic. A note explains that a blocked merge makes the Tester file a
   follow-up card.
 - **Spending limits** (`#limits`) — **Per card run** (default $3) and **Per month (optional)**, in dollars ($0.10 to $1,000;

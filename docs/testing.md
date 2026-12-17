@@ -32,8 +32,10 @@ testing practical. Written for the next developer or agent picking this up. The 
 | **Real, your Claude plan** | Locally only: Settings → AI → Plans on this computer ([cli-agents.md](cli-agents.md)) | Your plan's usage (no API spend; ≈ API cost shown as a reference) | Claude models without an Anthropic key, on your own computer. |
 
 **Simulated agents** (`lib/agent-simulated.ts`): each stage takes two turns, one real tool call then a fixed passing
-result. Analyst: `list_files`, then ready. Developer: writes `agent-simulations/<branch>.md` on the branch. Reviewer:
-`get_diff`, then approve. Tester: `get_checks` (or `get_diff`), then pass. Each turn waits 4 s, so you can watch the
+result. Planner: `list_files`, then ready, difficulty easy. Builder: writes `agent-simulations/<branch>.md` on the
+branch. Tester: `get_checks` (or `get_diff`), then pass, reporting the workspace's verify commands as run (its report
+is posted on the PR). Security pass (only on a sensitive path or a hard card): scripted, no findings. Reviewer:
+`get_diff`, then approve at low risk. Each turn waits 4 s, so you can watch the
 card move (the board polls every 10 s during a run). It **always takes the happy path**: it never asks for info,
 requests changes or fails tests.
 
@@ -86,9 +88,13 @@ next refresh. What the picker offered on 2026-11-21 ($ per 1M tokens in · out, 
 
 - **Tiers** rank each company's current models by output price (top third flagship, bottom third fast). Moving an agent
   to another company keeps the tier, nearest in price within it (`closestModel`).
-- **Role defaults** are a tier: balanced for the Analyst, Developer, Reviewer, Security and Lead, fast for the Tester;
-  the tier's cheapest current model (on OpenRouter DeepSeek's first). On 2026-11-21: Terra / Sonnet / DeepSeek V4 Pro,
-  and Luna / Haiku / DeepSeek V4.1 Flash for the Tester. Drafting and trust reviews use the Analyst's default.
+- **Role defaults** are a tier: fast for the Planner and the Tester, balanced for the Builder and the Reviewer; the
+  tier's cheapest current model (on OpenRouter DeepSeek's first). On 2026-11-21: Terra / Sonnet / DeepSeek V4 Pro, and
+  Luna / Haiku / DeepSeek V4.1 Flash for the fast ones. Drafting uses the Planner's default.
+- **Per run** (API route only, `lib/team-models.ts`): the Planner always plans on its company's fast tier; the Builder
+  moves with the card's difficulty (easy → fast, medium → its configured model, hard → flagship); the Reviewer takes
+  another tier of its company when its model is the one the Builder used. The agent log shows a `Route` row when a
+  stage runs on another model than the configured one.
 - **Prices** are the catalog's: OpenRouter's real cost per response is what's logged for its models; the OpenAI and
   Anthropic APIs are priced from the catalog (long prompts at the catalog's higher rate); Claude Code reports its own.
   A model the catalog never listed has no price (its cost counts as 0, with a warning in the server log).
@@ -99,11 +105,11 @@ next refresh. What the picker offered on 2026-11-21 ($ per 1M tokens in · out, 
 How each provider runs a stage (`lib/agent-loop.ts`):
 
 - **OpenAI** — Responses API; conversation kept by OpenAI (`previous_response_id`); last turn forces the finish tool.
-  Server-side compaction past 120K tokens (`context_management`); the Lead at `reasoning.effort: "low"`, stages other
-  than development at `text.verbosity: "low"`. A 400 on one of these optional parameters retries the turn without them.
+  Server-side compaction past 120K tokens (`context_management`); stages other than development at
+  `text.verbosity: "low"` (no stage lowers the reasoning effort since the four-agent team). A 400 on one of these optional parameters retries the turn without them.
 - **Anthropic** — Messages API, streamed; conversation stored in `agent_run_messages` (append-only, written at fixed
   positions so a retried Inngest step overwrites itself; thinking blocks are sent back unchanged). Prompt caching on
-  (`cache_control`), `effort: "medium"` (the Lead `"low"`), server-side context editing past 150K input tokens
+  (`cache_control`), `effort: "medium"`, server-side context editing past 150K input tokens
   (`clear_tool_uses_20250919`: oldest tool uses, inputs included, in steps of at least 40K tokens; never a client-side
   edit, which would invalidate 5.5 models' thinking blocks), tool schemas converted for strict mode (`toClaudeSchema`). Claude 5.5 models
   reject forced tool choice, so the last turn adds a "call the finish tool now" system message instead. Opus and
@@ -117,7 +123,7 @@ How each provider runs a stage (`lib/agent-loop.ts`):
   "call the finish tool now" message and offers only that tool; strict schemas aren't enforced everywhere, so the finish
   call is checked (`parseFinishArguments`) and sent back to the model when it's invalid. Cost = `usage.cost` from
   OpenRouter. Older turns are folded into a digest at send time (`compactChatHistory`, ~100K characters, last two turns
-  kept with their reasoning); `reasoning.effort` only where the model lists it (the Lead: `"low"`).
+  kept with their reasoning); `reasoning.effort` only where the model lists it (no stage sets one today).
 - The model is **pinned per stage**: changing it mid-run applies from the next stage.
 
 ## Test plan and status
@@ -223,8 +229,17 @@ How each provider runs a stage (`lib/agent-loop.ts`):
 | 97 | Brain: bootstrap and the memory pull request on GitHub | Same stack, mode *In the repository*, on a throwaway repository: **Build first memory**, send one note, send a second, close the PR on GitHub, **Check GitHub**, **Read again** | One PR `TechTeam memory: 2 notes` from `agent/memory-<date>`, two commits, only `.techteam/memory/**`; nothing in the board's pull requests; closed → proposals rejected and not proposed again | ✅ 2026-11-25 (simulated librarian). With a real model: ⬜ not run (spends) |
 | 98 | Brain: global memory only from the owner's words | A separate stack with simulation off and no provider key (nothing can call a model), two owners: **Remember this** for everything, **Learn now**; again with the Lead paused; accept; open the owner's second project and the other owner's | A global proposal in the typed words both times, no `memory` spend, the message says why the rest couldn't run and the other signal stays unused; once accepted it is in *Your memory* and *What agents get* of the same owner's other project, not the other owner's | ✅ 2026-11-25 |
 | 23 | Notifications | Trigger PR ready / needs info / stop / out of credit | Bell count, list newest first, opening marks read, Mark all as read | ✅ in the browser; `run_failed` produced by a real run stop |
+| 99 | Four-agent team, simulated | Simulated mode, ▶ Run a small card | Planning (Planner, "Plan ready (easy)") → In Development (Builder) → CI → Testing (Tester, report posted on the PR) → In Review (Reviewer, approve, low risk, report posted) → merge per mode; live process shows four steps; AI Team shows four agents; Metrics counts the run under Easy | ⬜ pending (unit tests cover the stage tables, the parsers, the rules and the scripted results) |
+| 100 | Reviewer blocker sends work back, nit doesn't | Real run; a card whose first attempt has a clear bug | A `blocker` → rework (cause "Reviewer found blockers" on Metrics), the next review reports it by id in `prior_findings`; `should`/`nit` only → approved with notes | ⬜ pending (rule: `reviewDecision`, unit-tested) |
+| 101 | Security pass on a sensitive diff | Real run on a card that touches `lib/auth.ts` (or rated hard) | A `security-pass-<round>` step before the review, `agent_runs.security_pass` saved, its findings in the Reviewer's brief, the risk floor at least medium | ⬜ pending (`securityPassReasons`, `parseSecurityPass`, `riskFloor` unit-tested) |
+| 102 | Difficulty picks the Builder's model | Real run of an easy and a hard card | Agent log: a `Route` row naming the fast / flagship model; `agent_runs.builder_model` / `builder_tier` set; on the Claude plan route the configured model and no tier | ⬜ pending (`builderModel` unit-tested) |
+| 103 | Tester before the Reviewer, verify commands | Sandbox on, verify commands set, real run | The Tester runs each verify command with `run_command`, maps every acceptance criterion; a failed or unreported command fails it (back to the Builder, cause "Tester found problems") | ⬜ pending (`finalTestReport` unit-tested) |
+| 104 | Reviewer out of turns | Reviewer at 3 max turns on a big diff | The run stops with "The Reviewer ran out of turns … Review it yourself"; nothing is approved | ⬜ pending (`outOfTurnsOutcome` unit-tested) |
+| 105 | Runs from before the four-agent team | Open the agent log and Metrics of a run that had Security and Lead stages | Its Security review and Approval blocks show by name; Metrics counts its Lead send-backs as "Reviewer found blockers" | ⬜ pending |
+| 106 | `npm run smoke` on the four stages | A throwaway repository | `PIPELINE_STAGES` analysis, development, testing, review each logged and ok; PR ready to merge | ⬜ pending (the orchestrator runs it after the merge) |
 
-v0.2 status: rows 18 and 28–32 cover Security, Lead, the risk-based merge and the live process. Unit tests cover
+v0.2 status: rows 18 and 28–32 covered Security, Lead, the risk-based merge and the live process of the six-agent team
+(history: the four-agent team replaced them, rows 99–106). Unit tests cover
 the pure parts (phase/stage mapping, `workingAgents`, `riskFloor`, `mergeDecision`, `liveProcessSteps`).
 
 MVP status (2026-11-16): the core flows are verified live (OpenAI pipeline, answer the analyst, rework, rerun, merge

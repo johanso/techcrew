@@ -71,6 +71,8 @@ original id. The required `security` section is what keeps the merged role from 
 a second, security-only pass: a separate call that sees only the diff and the security checklist, and reports only
 high-confidence, exploitable issues. A normal card pays nothing for it. The checklist ships as a built-in,
 always-loaded skill of the Reviewer (`agent-skills/`, vendored with `npm run skills:sync`).
+*Done (restructure): the checklist is a constant in `lib/security-checklist.ts` instead (vendoring needs the network),
+and the pass runs as its own step before the review.*
 
 ### 1.2 Difficulty drives the run
 
@@ -79,7 +81,7 @@ The Planner's finish tool gains `difficulty: easy | medium | hard` and a one-lin
 - The Builder's model tier: easy → fast, medium → balanced, hard → flagship, through `pickInTier` on the Builder's
   company. No new setting; an agent's configured model becomes "the model for medium". The run stores the tier used.
 - The security pass (above): `hard` or sensitive paths only.
-- An `easy` card with a low risk floor gets a minimal brief.
+- An `easy` card with a low risk floor gets a minimal brief. *(Not done yet.)*
 - Metrics shows cost and outcome per difficulty.
 
 ### 1.3 Implementation notes
