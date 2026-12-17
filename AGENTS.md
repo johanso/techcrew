@@ -24,14 +24,16 @@ A user signs in, creates a **workspace**, and links **exactly one GitHub reposit
 AI agents then work on that repository on the workspace's behalf.
 
 ```
-sign in with GitHub ─▶ /workspaces ──(no workspaces)──▶ /workspaces/new ──Next──▶ /dashboard/<id>
+sign in with GitHub ─▶ /workspaces ──(no workspaces)──▶ /workspaces/new ──Next──▶ /dashboard/<id>/board
                          │                                  │
-                         └──(pick one)──▶ /dashboard/<id>   ├─ name
+                         └──(pick one)──▶ /dashboard/<id>/board   ├─ name
                                                             ├─ icon or uploaded logo
                                                             └─ select repository (GitHub is already connected by signing in)
 ```
 
-- `/dashboard` redirects to the newest workspace (`/dashboard/<id>`), or to `/workspaces/new` if there is none.
+- `/dashboard` redirects to the newest workspace's board (`/dashboard/<id>/board`), or to `/workspaces/new` if there is none.
+- The Board is the workspace's home; the sidebar is **Board, AI Team, Reports**. `/dashboard/<id>` redirects to the board, and the old
+  `/pull-requests`, `/metrics` and `/activity` URLs redirect to it and to `/reports?tab=summary|history` (their `?days=` / `?show=` carry over).
 - `/dashboard/<id>/…` 404s unless the signed-in user owns workspace `<id>`.
 - An agent acting on a workspace uses the **owner's** GitHub token: `getGithubToken(workspace.ownerId)` from `lib/github.ts`.
   Work only on `workspace.githubRepoFullName`. Never use one workspace's token or repo for another.
@@ -95,13 +97,14 @@ app/
     new/page.tsx          Create-workspace page.
     actions.ts            createWorkspace, disconnectGithub server actions.
   dashboard/
-    page.tsx              Redirects to the newest workspace.
+    page.tsx              Redirects to the newest workspace's board.
     [workspaceId]/
       layout.tsx          Dashboard shell: sidebar + header. Owner check via getDashboardContext().
-      page.tsx            Overview.
+      page.tsx            Redirects to board/ (the home).
       actions.ts          Workspace-wide reads: getTeamStatusAction (live team), getNotificationsAction,
                           markNotificationsReadAction.
-      board/ ai-team/ pull-requests/ metrics/ activity/   One page.tsx per sidebar section.
+      board/ ai-team/ reports/   One page.tsx per sidebar section. reports/: Summary (Metrics) and History (Activity) tabs through `?tab=`.
+      pull-requests/ metrics/ activity/   Redirects only (see section 1).
       ai-team/actions.ts  saveAgentAction, generateAgentAction, setAgentSkillAction
                           (auth + validation).
       board/actions.ts    createCardAction, updateCardAction, moveCardsAction, removeCardAction, runCardAction,
@@ -109,7 +112,6 @@ app/
                           (agent log), syncIssuesAction (also refreshes agent PRs), listCardReferencesAction /
                           uploadCardReferenceAction (one file per call) / addCardLinkAction (captures a link) /
                           removeCardReferenceAction (auth + validation).
-      pull-requests/actions.ts  mergePullRequestAction (manual merge, via mergeManually).
       settings/           Your account: GitHub identity + Sign out (#account), AI (#ai: "Plans on this computer" when running locally —
                           Claude Code switch, sign-in, confirmed account, plan-limit choice — then API keys for every
                           project, then Models (updated when, Refresh models), then "This workspace only": automatic
@@ -136,9 +138,9 @@ components/
                           agent-run-status (the run line on a card: stage, needs info, stopped, out of credit, ready to
                           merge), run-log-sheet (agent log panel), credit-notice (out of credit: switch and retry),
                           answer-dialog (answer the Planner's question).
-  pull-requests/          pull-requests-view (PR list, verdict chips), merge-button.
-  activity/               activity-timeline (Activity page: events grouped by day, Show older).
-  metrics/                metrics-view (Metrics page markup: period tabs, stat tiles, bar lists, recent runs), bar-list
+  reports/                report-tabs (Summary / History links, `parseReportTab`).
+  activity/               activity-timeline (Reports → History: events grouped by day, Show older).
+  metrics/                metrics-view (Reports → Summary markup: period tabs, stat tiles, bar lists, recent runs), bar-list
                           (ranked one-hue bars with printed values).
   settings/               agent-automation-form (task pickup + merge mode), spending-limits-form (Settings → Spending limits: two dollar fields), checks-form (Settings → Checks: label + command rows, Detect from repository), auto-failover-toggle, cli-plan-settings (Plans on
                           this computer: Claude Code),
@@ -152,22 +154,20 @@ components/
                           cards shared by the settings forms).
   ai-team/                AI Team: ai-team-view (page markup), agent-roster (cards + open overlay state), agent-card
                           (live working state), agent-config-dialog (form + Draft with AI),
-                          spending-panel, skills-panel (only the agent's skills with switches + "Add a skill" search, setAgentSkillAction), agent-activity-sheet, agent-visuals (AgentPortrait, AgentStatusBadge), agent-face (the face image + initial fallback), live-process (the six steps of each
-                          card in flight), live-team (LiveTeamProvider + useLiveTeam: one poll of getTeamStatusAction; also
-                          keeps the Overview's AI team card live).
+                          spending-panel, skills-panel (only the agent's skills with switches + "Add a skill" search, setAgentSkillAction), agent-activity-sheet, agent-visuals (AgentPortrait, AgentStatusBadge), agent-face (the face image + initial fallback), live-team (LiveTeamProvider + useLiveTeam: one poll of getTeamStatusAction
+                          that keeps the agent cards' working state live).
   skills/                 Agent skills UI: skill-library (Settings → Agent skills page: search + agent filter, list,
                           Assign, New version, Delete), skill-filters (pure
                           search/filter, tested), skill-upload-button (the dialog), skill-upload (choose → inspect → confirm → install → Done, in a
                           dialog), skill-badges (SkillBadges, SkillScanChip,
                           SkillAgents, agentOf), skill-findings, agent-checkboxes ("Assign to" the four agents).
-  dashboard/              Overview sections: stat-tile, upcoming-tasks, team-status (AI team card, live), recent-activity,
-                          agent-avatar (AgentAvatar, UserInitial, AGENT_TONE_CLASS), activity-kind (ACTIVITY_KIND,
+  dashboard/              stat-tile, agent-avatar (AgentAvatar, UserInitial, AGENT_TONE_CLASS), activity-kind (ACTIVITY_KIND,
                           ActivityAvatar).
                           Dashboard shell: app-sidebar, workspace-switcher, user-menu (header avatar only), dashboard-header,
                           notifications-menu (the bell, with "Notify me on this computer" through hooks/use-system-notifications.ts; the pure rules are lib/system-notifications.ts),
                           nav.ts (sidebar sections — server-safe), use-dashboard-section.ts (client hook),
                           page-header (PageHeader, SurfaceHeader, DetailGrid), stat-tile, section-empty (SectionEmpty, SurfaceEmpty),
-                          overview-view (Overview markup; the page only loads data).
+                          setup-checklist (the "Get started" steps; `compact` on the Board).
   app-header.tsx          Signed-in top bar.
   brand.tsx               Product mark.
 hooks/                    Client hooks (use-field-errors, use-mobile, use-system-notifications).
@@ -195,7 +195,6 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           account's keys, encrypted).
   storage.ts              Local files under TECHTEAM_DATA_DIR/files (logos, screenshots, card references): uploads/reads/deletes by validated relative key, atomic writes, logo limits.
   workspaces.ts           Workspace queries (always scoped by owner) + getDashboardContext().
-  overview.ts             getOverviewData(): stats + upcoming tasks from getBoardData, recent work activity.
   activity.ts             getActivityFeed(): agent_activity + cards people created + task_events, newest first;
                           WORK_ACTIVITY_KINDS.
   spend-caps.ts           Pure, client-safe: capProblem (run cap, monthly cap), monthCapRefusal, parseCapCents. Tested.
@@ -282,8 +281,8 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   openrouter.ts           OpenRouter client (Chat Completions), OPENROUTER_ROUTING (hosts that keep no data, support tools,
                           not 4-bit), completionCostMicros (its reported cost), isOpenRouterOutOfCredit, parseFinishArguments.
   agents.ts               Agents persistence: ensureDefaultAgents(), getAgentTeam(), getAccountSpend() (Settings: month spend
-                          across the owner's workspaces), getTeamOverview() (read-only: members +
-                          runs in flight for the live process and the Overview),
+                          across the owner's workspaces), getTeamOverview() (read-only: members with what
+                          each working agent is doing, for the AI Team cards),
                           updateAgentConfig(),
                           checkAgentCanRun(), logAgentActivity(), stage activity rows, agentMaxTurns(); getAgent(),
                           RUN_AGENT_ID (the Planner), taskKeyPrefix().
@@ -302,10 +301,10 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   diff-scan.ts            Pure: scanDiff (a deterministic scan of the lines a diff adds: credentials, .env files, TLS off,
                           eval, shell/SQL interpolation, raw HTML, CORS *), addedLines, diffScanLine. Tested.
   security-checklist.ts   Pure: SECURITY_CHECKLIST, the security pass's prompt, schema and parser (parseSecurityPass). Tested.
-  live-process.ts         Pure, client-safe: LiveRun (a run in flight) → liveProcessSteps (four steps), agentDoingSentence.
+  agent-doing.ts          Pure, client-safe: agentDoingSentence ("The Builder is editing src/app.ts." from the latest tool call). Tested.
   ci-gate.ts              Pure, client-safe: the CI gate's vocabulary (CiResult, CiState), classifyCi (one poll →
                           waiting/passed/failed/none/timed_out), ciSummary, ciForRound, logExcerpt (job log → failure).
-  run-metrics.ts          Pure, client-safe: Metrics page math (summarizeRuns, outcomes, reworkCause, summarizeByDifficulty,
+  run-metrics.ts          Pure, client-safe: Reports (Summary) math (summarizeRuns, outcomes, reworkCause, summarizeByDifficulty,
                           periods).
   metrics.ts              getWorkspaceMetrics(): runs started in the period (rework causes, difficulty) + spend by agent.
   agent-runs.ts           agent_runs persistence: createRun, markStageRunning, finishRun, getActiveRun, getLatestRuns,
@@ -392,8 +391,8 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           runs that aren't active any more (only under `<data dir>/worktrees/`).
   setup-status.ts / setup.ts  The "Get started" checklist: pure steps (setupSteps) + the server facts (getSetupStatus:
                           account or env key, plan route, simulated); shown by components/dashboard/setup-checklist.tsx on
-                          the Overview and, with no workspace yet, on /workspaces/new.
-  task-events.ts          People's card moves/edits/removals for Activity: taskSnapshots (before a change),
+                          the top of the Board while a step is open and, with no workspace yet, on /workspaces/new.
+  task-events.ts          People's card moves/edits/removals for Reports → History: taskSnapshots (before a change),
                           logCardEdited / logCardsMoved / logCardRemoved (never throw), describeCardChanges.
   github-issues.ts        syncWorkspaceIssues(): pulls the repo's GitHub issues onto the board (see "GitHub issues").
   notifications.ts        Header bell: notify() (never throws), listNotifications, markNotificationsRead, agentLogHref.
@@ -612,10 +611,8 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   own scroll and a sticky, translucent `h-16` header (`bg-canvas/80 backdrop-blur-md`). Pages render only their content:
   start with `<PageHeader eyebrow title description actions? />`, then sections separated by `gap-8`.
   Every sidebar item needs a `tooltip` (icon-only mode).
-- **Overview layout** (`OverviewView`): welcome header → 3 `StatTile`s (Open tasks, In progress, PR ready) →
-  `grid lg:grid-cols-5` with `UpcomingTasks` (`lg:col-span-3`) and `TeamStatus` (`lg:col-span-2`, agents from the
-  read-only `getTeamOverview`, live through a `LiveTeamProvider`) → `RecentActivity` list. The live process is only on
-  the AI Team page. Status → icon + tone maps live next to each component (`TASK_STATUS`); activity kinds in `ACTIVITY_KIND`.
+- **Home** is the Board (no Overview page). While a "Get started" step is open, a compact `SetupChecklist` (open steps only) sits under the
+  Board's header; it disappears once every step is done.
 - **Board** (`/dashboard/[id]/board`): six columns — Todo, Planning, In Development, Testing, In Review, Done (stored ids
   `todo`, `analysis`, `in_development`, `testing`, `in_review`, `done`: the pipeline's order) —
   each with a light tint from `COLUMN_STYLE` (slate, brand, sky, orange, amber, green). Cards show type pill, key
@@ -624,7 +621,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   type/column; clicking a card (or Enter on a focused card) opens the same dialog in edit mode.
   Each card has a ▶ **Run** button and a **⋯** menu (Run or Stop agents, Remove task). In Done, ▶ is a static check
   (rerun stays in the menu). While its PR waits for a manual
-  merge, ▶ becomes **Merge** (`mergeCardAction` → `mergeManually`, the same checks as the Pull Requests page) and the menu
+  merge, ▶ becomes **Merge** (`mergeCardAction` → `mergeManually`, the same checks as any manual merge) and the menu
   adds Merge and View PR on GitHub; the board reloads afterwards (card to Done, or the Tester's follow-up card).
   When the Planner asked a question (`needs_info`), ▶ becomes **Answer** (also in the ⋯ menu and the agent log):
   `AnswerDialog` → `answerCardAction` saves the answer on that run (`agent_runs.answer`, posted under the question on
@@ -645,7 +642,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     run is active, when an agent's model has no provider key (`pipelineModelProblem`), or when the Planner is paused or the workspace reached its monthly cap. Locally: `npm run dev` starts the Inngest Dev Server too.
   - **Stop agents** (`stopCardAction`) marks the run cancelled, sends `agent/task.cancel` and unassigns the card (also
     while it waits for the owner's plan to reset: the card then says "Waiting for your Claude plan · resets …").
-  - Cards show their latest run with `AgentRunStatus`; ▶ is disabled while it is queued/running, and the board re-reads
+  - Cards show their latest run with `AgentRunStatus`; once the PR waits for a manual merge the line also carries the PR's **Tests**, **Review** and **Risk** chips, the merge gate's line and the last merge error (`BoardCardRun.pullRequest`; there is no Pull Requests page); ▶ is disabled while it is queued/running, and the board re-reads
     itself every 10 s while any card has an active run (`useGithubSync({ live })` → `getBoardAction`, database only;
     GitHub stays on the 60 s sync).
   - **Remove task** (`removeCardAction`, after an `AlertDialog` confirm) sets `removed_at`. Rows are never deleted:
@@ -705,16 +702,16 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   Keyboard: ←/→ change column (custom coordinate getter), ↑/↓ reorder; announcements name the column and position.
   The drag copy renders in `DragOverlay` (it may use `shadow-lg` — it's a floating layer) and must not use dnd hooks.
 - **Issue visuals are centralized** in `components/board/issue-meta.tsx` (type icons/colors, priority dots, column
-  tints). The Overview's upcoming tasks use the same `PriorityBadge`. Never redefine these maps locally.
+  tints). `PriorityBadge` is shared by every place that shows a priority. Never redefine these maps locally.
 - **Base UI Select:** pass `items` to `<Select>` so `<SelectValue />` shows labels, and size triggers with
   `data-[size=default]:h-10` (a plain `h-10` loses to the primitive's attribute selector).
 - **AI Team** (`/dashboard/[id]/ai-team`): header → 2 `StatTile`s (Active agents, Monthly spending) →
-  4 `AgentCard`s (`sm:grid-cols-2`, two by two) → `LiveProcess`; cards and live process share one `LiveTeamProvider`.
+  4 `AgentCard`s (`sm:grid-cols-2`, two by two), under one `LiveTeamProvider`. There is no live process: the board's columns show where each card is.
   The team is four agents (`AGENT_KEYS`, pipeline order): **Planner** (key `analyst`), **Builder** (`developer`),
   **Tester** (`tester`) and **Reviewer** (`reviewer`); the stored keys predate the names and stay. Agents are rows in
   `agents`, one per key, created on first use by `ensureDefaultAgents` (Run and the page both call it; it adds new roles
   to existing workspaces). The retired `security` and `lead` (`RETIRED_AGENT_KEYS`) are never created again; existing
-  rows stay for history and are hidden everywhere a member is listed (AI Team, Overview, skills, live team, pickers: all
+  rows stay for history and are hidden everywhere a member is listed (AI Team, skills, live team, pickers: all
   iterate `AGENT_KEYS`), while `AGENT_ROLES` still names them so their past activity, agent logs and spend render. AI
   Team actions refuse them (`isTeamAgentKey`). Identity (name,
   role, tone, face) is fixed per key in `AGENT_ROLES` and `public/agents/<key>.webp`; users configure description,
@@ -723,6 +720,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   - **Faces**: every agent shows through `AgentPortrait` (sizes xs–lg, status dot, `working` ring) or `AgentAvatar`
     (small, labeled), both on `AgentFace`: a plain `<img>` with the tinted initial as fallback. `alt` is empty when the
     name is shown next to it. A new role needs its `public/agents/<key>.webp` and a tone (tokens only: `AGENT_TONE_CLASS`).
+  - **Descriptions follow the roles**: `ensureDefaultAgents` moves a row's description to the current default only when it still equals one of its role's previous defaults exactly (`staleDefaultDescription`); owner-edited text and instructions are never touched.
   - **Spend** lives in `agent_activity.cost_micros` (micro-dollars). Monthly = calendar month in **UTC**; format
     reset dates in UTC. Every model call logs its real cost (`responseCostMicros` / `messageCostMicros`) even if the result isn't saved.
   - **Spending limits** (`lib/spend-caps.ts`, Settings → `#limits`, `workspaces.run_cost_cap_cents` default $3 and `monthly_cost_cap_cents`
@@ -736,18 +734,9 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   - **Working** status = a `running` run is in that agent's phase and its stage hasn't ended this round
     (`workingAgents`, `getWorkingAgents`), not "has assigned cards". One agent works per phase.
   - Server actions call `revalidatePath` so cards, stats and open overlays show fresh data; dialog form state survives.
-- **Live process** (`components/ai-team/live-process.tsx`): four steps, one per agent (`LIVE_PHASES`: the phases
-  without merge; the merge mode shows on the Review step, and a run in the merge phase shows all four done and
-  "merging" in its line). Nothing in flight → "Inactive"
-  and every step idle with what it does; otherwise one block per queued/running run. Rules:
-  - Data comes only from the live poll: `LiveTeamProvider` polls `getTeamStatusAction`
-    (`app/dashboard/[workspaceId]/actions.ts`) every 5 s while someone works, 15 s otherwise, only while the tab is
-    visible. It reads `getTeamOverview`, which never writes; its `runs` are `LiveRun`s.
-  - The mapping is pure and tested (`liveProcessSteps` in `lib/live-process.ts`); the component only renders it.
-  - Actions show tool names and targets from `agent_run_steps` (labels from `TOOL_LABEL`, shared with the agent log),
-    never tool content.
-  - Motion: the working marker spins and the face ring pulses only with `motion-safe:`; chips and markers carry text
-    (screen readers get the step state), never color alone.
+- **Live team status**: `LiveTeamProvider` polls `getTeamStatusAction` (`app/dashboard/[workspaceId]/actions.ts`) every 5 s while someone
+  works, 15 s otherwise, only while the tab is visible. It reads `getTeamOverview`, which never writes; the agent card shows the
+  working agent's card key and `agentDoingSentence` (tool names and targets only, never tool content). Motion only with `motion-safe:`.
 - **Agent pipeline** (`lib/inngest/agent-run.ts` + `lib/agent-pipeline.ts`): Planner (Planning) → Builder (In
   Development, branch `agent/<key>-<slug>`, PR) → CI gate (still In Development) → preview (when on) → Tester
   (Testing) → security pass (sensitive or hard changes only) → Reviewer (In Review) → merge (Done; a PR waiting for the
@@ -786,12 +775,12 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     `.github/workflows/` count as CI (GitHub's dynamic Pages workflow never runs on PRs). Rework rounds from CI, the
     Tester and the Reviewer share `MAX_REWORK_ROUNDS`; `startRework` records each round's cause in
     `agent_runs.rework_causes` (`ci`, `tests`, `review`).
-  - **Phase vs stage**: a phase (`RUN_STAGES`, stored in `agent_runs.stage`, shown on the board and the live process)
+  - **Phase vs stage**: a phase (`RUN_STAGES`, stored in `agent_runs.stage`, shown on the board)
     has one agent (merge none); a stage (`AGENT_STAGES`) is that agent's tool loop. The agent log
     (`agent_run_steps.stage`), the Claude conversation key (`<stage>:<round>`) and Inngest step ids use the stage.
   - **Runs from before the four-agent team**: their agent logs may hold the retired `security` and `approval` stages
     and `agent_runs.stage` the retired `approval` phase. Readers never crash on them: the agent log names them
-    (`LOGGED_STAGE_META`), board, live process and metrics treat an unknown phase as none. They aren't migrated: a run
+    (`LOGGED_STAGE_META`), board and metrics treat an unknown phase as none. They aren't migrated: a run
     resumed on the new code that reaches `recordReview` with the old Reviewer's verdict stops with "run the card again".
   - Each stage is a tool loop of at most the agent's max turns, **one Inngest step per turn**; the last turn asks for the
     stage's finish tool (strict JSON schema; OpenAI forces it, OpenRouter offers only it). Step bodies reload state from
@@ -962,7 +951,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     card like a failing CI; the worktree and volume are removed in `finally`. Then the GitHub merge is pinned with
     `sha` (a 409 = head moved). Without checks or sandbox a manual merge goes ahead and says "Not verified: …", an
     automatic one waits for the owner (`unverified` → `mergeNeedsOwner`). The attempt is saved in `pull_requests.gate`
-    (`lib/merge-gate.ts`) and shown on the Pull Requests row and the board card. Otherwise the Tester files one follow-up
+    (`lib/merge-gate.ts`) and shown on the board card. Otherwise the Tester files one follow-up
     card per PR (`createAgentTask`, on the board only: no GitHub issue).
   - **Agent log**: every turn's tool calls go to `agent_run_steps` (`saveRunSteps`) and every stage's end too
     (`saveStageEnd`: result, or the stop reason via `stopRun`). Positions are fixed (stage, round, turn, seq), so retries
@@ -1005,10 +994,9 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     re-enables it. Every change logs on the agent (`skill-install.ts`). Built-ins can't be deleted. `agents.skills`
     is the old **permissions** column (`permissions` in Drizzle), unused now: don't rename or drop it while the dev
     database is shared with older branches.
-- **Pull Requests** (`/dashboard/[id]/pull-requests`): the page calls `refreshOpenPullRequests` (picks up merges/closes
-  made on GitHub), then renders `PullRequestsView`: Tests, Review (the Reviewer's decision) and risk chips. **Merge**
-  only for PRs whose tests passed and the Reviewer approved.
-- **Metrics** (`/dashboard/[id]/metrics`, `?days=` 7 / 30 / 90): runs *started* in the period. The math is pure and
+- **Reports** (`/dashboard/[id]/reports`, `?tab=summary|history`, default Summary; `ReportTabs`): the page composes the two old pages as tab bodies.
+  A PR's verdicts live on the board card (see Board); agent PRs whose card was removed are only on GitHub.
+- **Summary** tab (was Metrics; `?days=` 7 / 30 / 90): runs *started* in the period. The math is pure and
   tested (`summarizeRuns`); success rate = delivered / (delivered + failed), cost per delivered card = all spend in
   the period / delivered. A rework round's cause is the one the run recorded (`agent_runs.rework_causes`: CI, the
   Tester, the Reviewer); older runs: CI if that round's CI failed, else a review if the retired Lead's result in the
@@ -1017,10 +1005,9 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   `bg-brand-emphasis`) with every value printed, so no hover is needed; outcomes carry an icon and a label.
 - **Activity feed** (`lib/activity.ts`): `agent_activity` rows, cards people created (`tasks.created_by_id`) and
   people's card moves, edits and removals (`task_events`, logged by the board actions after the change is saved),
-  merged newest first. The Activity page shows every kind (`?show=` grows the list in steps of 50, up to 500); the
-  Overview shows only `WORK_ACTIVITY_KINDS`. Icons per kind live in `ACTIVITY_KIND` (`components/dashboard/activity-kind.tsx`),
+  merged newest first. The History tab shows every kind (`?show=` grows the list in steps of 50, up to 500). Icons per kind live in `ACTIVITY_KIND` (`components/dashboard/activity-kind.tsx`),
   shared with the agent activity drawer. A new activity kind needs an entry there.
-- **Empty states:** every list on the Overview and the Activity page has one (`SurfaceEmpty` inside a surface that keeps
+- **Empty states:** every list on Reports has one (`SurfaceEmpty` inside a surface that keeps
   its header, `SectionEmpty` for a whole page). Never ship fixture data; mark a placeholder with `⚠️ PLACEHOLDER`.
 - **Horizontal scroll areas must be `relative`.** Absolutely positioned descendants (every `sr-only` label) are only
   clipped by an `overflow` container that is positioned; otherwise they escape and widen the page on mobile.
@@ -1029,7 +1016,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   `truncate` line inside a card widens the track and the page scrolls sideways on mobile. Every card component
   puts `min-w-0` on its root.
 - **Presentational split:** when a page has non-trivial markup, keep it in a `components/<feature>/*-view.tsx`
-  component that takes plain props (see `OverviewView`); the page only loads data. This keeps pages previewable.
+  component that takes plain props (see `MetricsView`); the page only loads data. This keeps pages previewable.
 - **Other signed-in pages** (`/workspaces*`): `min-h-svh bg-canvas` → `<AppHeader user={user} />` →
   `<main className="mx-auto max-w-2xl px-6 py-10">`, content in `surface` cards.
 - **Header actions:** round bordered icon buttons (`size-9 rounded-full border bg-card`), hover tints the border. The

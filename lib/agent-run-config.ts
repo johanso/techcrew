@@ -4,7 +4,7 @@ import type { CiState } from "@/lib/ci-gate";
 import type { CliKind, RunWaiting } from "@/lib/cli-agents-config";
 
 /**
- * Agent pipeline vocabulary shared by the server (runtime, persistence) and the client (board, PR page, live process).
+ * Agent pipeline vocabulary shared by the server (runtime, persistence) and the client (board, Reports).
  * A run takes a card through five phases: analysis (Planner) → development (Builder, then the CI gate) → testing
  * (Tester) → review (Reviewer) → merge. Each phase has one agent, whose tool loop is its stage: `agent_runs.stage`
  * stores the phase, the agent log (`agent_run_steps.stage`) and conversations the stage.
@@ -346,6 +346,17 @@ export type RunFailure =
   | { kind: "interrupted" };
 
 /** What a board card shows about its latest run. */
+/** The pull request's verdicts on the card (what the removed Pull Requests page listed): Tests, Review, Risk, the merge gate and the last merge error. */
+export type BoardCardPullRequest = {
+  number: number;
+  url: string;
+  gate: string | null;
+  testStatus: "pending" | "passed" | "failed";
+  reviewStatus: "pending" | "approved" | "changes_requested";
+  risk: RiskLevel | null;
+  mergeError: string | null;
+};
+
 export type BoardCardRun = {
   id: number;
   status: RunStatus;
@@ -353,7 +364,7 @@ export type BoardCardRun = {
   error: string | null;
   failure: RunFailure | null;
   /** `gate`: what the merge gate last saw ("Checks passed on current main", "Not verified: …"); null before one ran. */
-  pullRequest: { number: number; url: string; gate: string | null } | null;
+  pullRequest: BoardCardPullRequest | null;
   /** CI on the current round's push ("waiting" while the gate holds the card in development); null before the PR. */
   ci: CiState | null;
   /** The public URL of the run's preview while it's running (Settings → Sandbox → Previews), else null. */

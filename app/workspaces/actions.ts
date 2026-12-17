@@ -78,7 +78,7 @@ export async function createWorkspace(_prev: WorkspaceFormState, formData: FormD
     return { message: "We couldn't create the workspace. Please try again." };
   }
 
-  redirect(`/dashboard/${workspaceId}`);
+  redirect(`/dashboard/${workspaceId}/board`);
 }
 
 /** Forgets the stored GitHub token and signs out: signing in again is how GitHub gets connected. */

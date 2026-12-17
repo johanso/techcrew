@@ -50,7 +50,7 @@ Open <http://localhost:3000>.
    personal access token instead".)
 2. You land on **Create a new workspace** (you have none): name it, pick an icon or logo and a repository you can push
    to, then **Next**.
-3. The **Overview** shows a **Get started** checklist until agents can work: add an AI route in **Settings → AI** (an
+3. The **Board** shows a **Get started** checklist until agents can work: add an AI route in **Settings → AI** (an
    API key, or your Claude plan) and create a workspace.
 4. Open **Board**: the repository's open issues appear. Create a card with **New** (or use an issue) and press ▶ **Run**.
    The agents work card by card: Analyst, Developer, Reviewer and Security, Lead, Tester, merge. See

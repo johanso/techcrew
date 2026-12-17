@@ -1,14 +1,10 @@
-import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { MetricsView } from "@/components/metrics/metrics-view";
-import { getWorkspaceMetrics } from "@/lib/metrics";
-import { parsePeriod } from "@/lib/run-metrics";
-import { getDashboardContext } from "@/lib/workspaces";
+import { dashboardHref } from "@/components/dashboard/nav";
 
-export const metadata: Metadata = { title: "Metrics" };
-
-export default async function MetricsPage({ params, searchParams }: PageProps<"/dashboard/[workspaceId]/metrics">) {
-  const { workspace } = await getDashboardContext((await params).workspaceId);
-  const metrics = await getWorkspaceMetrics(workspace, parsePeriod((await searchParams).days));
-  return <MetricsView workspaceId={workspace.id} metrics={metrics} />;
+/** Metrics is the Reports page's Summary tab; `?days=` carries over. */
+export default async function MetricsRedirect({ params, searchParams }: PageProps<"/dashboard/[workspaceId]/metrics">) {
+  const days = (await searchParams).days;
+  const base = `${dashboardHref(Number((await params).workspaceId), "reports")}?tab=summary`;
+  redirect(typeof days === "string" ? `${base}&days=${encodeURIComponent(days)}` : base);
 }

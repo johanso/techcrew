@@ -113,7 +113,7 @@ export function buildGate(input: {
   };
 }
 
-/** The short line shown on the Pull Requests row and the board card. Null when there is nothing to say. */
+/** The short line shown on the board card. Null when there is nothing to say. */
 export function gateLine(gate: MergeGate | null): { text: string; tone: "pass" | "fail" | "neutral" } | null {
   if (!gate) return null;
   switch (gate.outcome) {

@@ -16,6 +16,7 @@ import {
   isAgentKey,
   isTeamAgentKey,
   roleDefaultModel,
+  staleDefaultDescription,
 } from "@/lib/agent-config";
 import { buildCatalog, findModel, modelProvider, parseCatalogResponse } from "@/lib/model-catalog-config";
 import { SEED_CATALOG } from "@/lib/model-seed";
@@ -186,5 +187,24 @@ describe("effectiveFallbackOrder", () => {
   it("completes a partial order with the built-in one", () => {
     expect(effectiveFallbackOrder(["openrouter"])).toEqual(["openrouter", "openai", "anthropic"]);
     expect(effectiveFallbackOrder(null)).toEqual(["openai", "anthropic", "openrouter"]);
+  });
+});
+
+describe("staleDefaultDescription", () => {
+  it("moves each role's old default text to the current one", () => {
+    expect(staleDefaultDescription("tester", "Writes and runs tests, reproduces bugs and reports results on cards and pull requests.")).toBe(AGENT_ROLES.tester.defaults.description);
+    expect(staleDefaultDescription("reviewer", "Reviews pull requests for correctness, security and code quality before a human approves them.")).toBe(
+      AGENT_ROLES.reviewer.defaults.description
+    );
+    expect(staleDefaultDescription("analyst", "Breaks cards down into clear plans with acceptance criteria, risks and estimates before work starts.")).toBe(
+      AGENT_ROLES.analyst.defaults.description
+    );
+    expect(staleDefaultDescription("developer", "Implements planned cards on a branch and opens small, tested pull requests.")).toBe(AGENT_ROLES.developer.defaults.description);
+  });
+
+  it("leaves edited text, the current default and another role's text alone", () => {
+    expect(staleDefaultDescription("tester", "Writes and runs tests, reproduces bugs and reports results on cards and pull requests. Also nightly.")).toBeNull();
+    expect(staleDefaultDescription("tester", AGENT_ROLES.tester.defaults.description)).toBeNull();
+    expect(staleDefaultDescription("tester", "Implements planned cards on a branch and opens small, tested pull requests.")).toBeNull();
   });
 });

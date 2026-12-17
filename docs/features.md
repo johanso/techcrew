@@ -5,15 +5,13 @@ What each part of the product does, from the user's point of view, with pointers
 - [Sign in](#sign-in)
 - [Workspaces](#workspaces)
 - [Dashboard shell](#dashboard-shell)
-- [Overview](#overview)
 - [Board](#board)
 - [GitHub issues on the board](#github-issues-on-the-board)
 - [Card actions: Run, Merge, agent log and Remove](#card-actions-run-merge-agent-log-and-remove)
 - [Agent pipeline](#agent-pipeline)
 - [AI Team](#ai-team)
 - [Agent skills](#agent-skills)
-- [Live process](#live-process)
-- [Pull Requests, Activity](#pull-requests-activity)
+- [Reports](#reports)
 - [Settings](#settings)
 - [Theme](#theme)
 - [Accessibility](#accessibility)
@@ -82,11 +80,11 @@ Code: `app/workspaces/*`, `components/workspace/*`, `lib/github.ts`, `lib/storag
 Every `/dashboard/[workspaceId]/*` page shares one layout (`app/dashboard/[workspaceId]/layout.tsx`):
 
 **Sidebar** (`components/dashboard/app-sidebar.tsx`)
-- **Logo and app name** at the top; clicking goes to the workspace Overview.
+- **Logo and app name** at the top; clicking goes to the workspace's Board.
 - **Workspace switcher** — current workspace (avatar, name, repo). The dropdown lists all your workspaces (✓ on the
   current one), **Create new workspace** and **All workspaces**. Switching keeps you on the same section (Board →
   the other workspace's Board).
-- **Navigation**: Overview, Board, AI Team, Pull Requests, Activity. The current page is highlighted.
+- **Navigation**: Board, AI Team, Reports. The current page is highlighted.
 - **Collapsible to icons only.** Toggle with the header button, the sidebar edge (rail), or **⌘B / Ctrl+B**. The
   state is remembered in the `sidebar_state` cookie, so it renders correctly on the next load. In icon mode every
   item shows a tooltip.
@@ -105,9 +103,9 @@ The header bell shows a count of unread notifications (9+ above nine) and opens 
 
 | Kind | When | Opens |
 | --- | --- | --- |
-| PR ready to merge | Review and tests passed with manual merge, or auto merge gave up waiting on checks | Pull Requests |
-| Merged | Auto merge went through | Pull Requests |
-| Merge blocked | A conflict or failing build; says which follow-up card the Tester filed | Pull Requests |
+| PR ready to merge | Review and tests passed with manual merge, or auto merge gave up waiting on checks | The board |
+| Merged | Auto merge went through | The board |
+| Merge blocked | A conflict or failing build; says which follow-up card the Tester filed | The board |
 | Planner needs info | The Planner asked a question instead of starting | The card's agent log (Answer the Planner) |
 | Agents stopped | A run failed (paused agent, spending limit, GitHub, out of turns, error) | The card's agent log |
 | Out of credit | The provider refused for lack of credit and the run stopped | The board (switch and retry) |
@@ -127,36 +125,17 @@ instead of offering the toggle.
 **Content panel** — a rounded panel with its own scroll; the header stays pinned inside it. Pages use
 `max-w-6xl`; the board opts out to use the full width.
 
-**Routing rules** — `/dashboard` redirects to your newest workspace (or to `/workspaces/new`). A workspace you don't
+**Routing rules** — `/dashboard` redirects to your newest workspace's Board (or to `/workspaces/new`); `/dashboard/<id>` redirects to its Board too, and the old `/pull-requests`, `/metrics` and `/activity` URLs redirect to the Board and to Reports (Summary / History, their `?days=` and `?show=` carry over). A workspace you don't
 own is a 404.
-
-## Overview
-
-`/dashboard/[workspaceId]` — real data from the board, the agents and the activity feed (`lib/overview.ts`):
-
-- Welcome header with your first name.
-- **Get started** checklist (`components/dashboard/setup-checklist.tsx`, `lib/setup-status.ts`), only while a step is
-  left: signed in with GitHub (always done), **Add an AI route** (done when an API key exists or Claude Code on your
-  plan can run agents on this computer, or agents are simulated; otherwise a link to Settings → AI) and **Create your
-  first workspace**. It disappears when all three are done; nothing is stored.
-- Three stat cards:
-  - **Open tasks** — cards not in Done. Hint: how many are overdue, else due in the next 7 days.
-  - **In progress** — cards in Analysis, In Development, In Review or Testing. Hint: how many agents they're assigned to.
-  - **PR ready** — cards whose pull request waits for you to merge (manual merge mode).
-- **Upcoming tasks** (left) — up to five open cards, soonest due date first (undated last), then priority, then board
-  order. Each row: status icon (Open = Todo, In progress, PR ready), title, key, type, priority, GitHub issue number,
-  first label (+N for the rest); on the right, where the card is (its agent run — "Reviewing…", "PR #5 ready to
-  merge", "Planner needs info", "Agents stopped" — else its column) and the due date (red when overdue, or "No due
-  date"). On phones that column moves under the title. **View board** link. Empty state: "No open tasks".
-- **AI team** (right) — the four agents with their face, status dot and badge (Ready, Working, Paused), and what each is doing: the running stage ("Reviewing ACM-142") or "Active 1 hour ago" (last work on a
-  card; "No work yet" otherwise). Header: how many are working. Footer: the workspace's spend this month ("of $X" when a monthly limit is set). **View team** link. Read-only (`getTeamOverview`): it never creates agents; roles without a row show their
-  defaults.
-- **Recent activity** — the six latest *work* events (cards created, Run, stages, pull requests, merges, follow-up
-  issues), leaving out team setup; **View all** link. Empty state: "No activity yet".
 
 ## Board
 
-`/dashboard/[workspaceId]/board` — the Kanban board, persisted in the `tasks` table.
+`/dashboard/[workspaceId]/board` — the workspace's home: the Kanban board, persisted in the `tasks` table.
+
+Under the header, while a step is left, the **Get started** checklist (`components/dashboard/setup-checklist.tsx`,
+`lib/setup-status.ts`, compact: only the open steps): **Add an AI route** (done when an API key exists or Claude Code
+on your plan can run agents on this computer, or agents are simulated; otherwise a link to Settings → AI), **Create your
+first workspace** and the checks step. It disappears when all are done; nothing is stored.
 
 **Columns** — Todo, Analysis, In Development, In Review, Testing, Done. Each has a light tint (slate, brand blue, sky, amber, orange,
 green), a count, and a **+** button that opens the create dialog preset to that column. Empty columns say what
@@ -278,8 +257,10 @@ Full rules and limits: [github-integration.md](github-integration.md#issue-sync)
 Each card has a **▶** button and a **⋯** menu (**Run** or **Stop agents**, **View agent log** once it has run,
 and **Remove task**). In **Done**, ▶ is replaced by a green check (a
 status, not a button); **Run again** stays in the ⋯ menu. When the card's pull
-request is ready for a manual merge ("PR #n ready to merge"), ▶ becomes a green **Merge** button and the menu adds
-**Merge PR #n** and **View PR on GitHub**. Merging runs the same checks as the Pull Requests page; the board then
+request is ready for a manual merge ("PR #n ready to merge"), the card's run line shows the pull request's **Tests**
+(Passed, Failed, Pending), **Review** (Approved, Changes, Pending) and **Risk** (Low, Medium, High) chips, the merge gate's line and the last
+merge error, and ▶ becomes a green **Merge** button and the menu adds
+**Merge PR #n** and **View PR on GitHub**. Merging runs the same checks as any manual merge; the board then
 reloads: the card moves to Done, or, if GitHub reports a conflict or failing build, the Tester's follow-up card appears
 in Todo and the reason shows above the board.
 
@@ -291,8 +272,8 @@ Reviewer approved it ("run the card again"; no follow-up card). When the workspa
 the sandbox is on, it merges the **current base** into the reviewed commit in a temporary copy, runs every check there
 and only then merges on GitHub **pinned to the reviewed commit**. A conflict with the base or a failing check files the
 Tester's follow-up card, like a failing CI. Without checks or sandbox, a manual merge goes ahead and says "Not
-verified: …"; an automatic one waits for you. The result shows on the Pull Requests row ("Checks passed on current
-main") and under "ready to merge" on the card.
+verified: …"; an automatic one waits for you. The result shows under "ready to merge" on the card ("Checks passed on current
+main").
 
 Running a card again starts over from Analysis. If the card already has an open pull request, the new run continues on
 that branch and PR ("Run again on PR #n" in the menu) instead of opening another; the Builder is told to build on
@@ -327,7 +308,7 @@ Locally, Run needs the Inngest Dev Server (`npm run dev` starts it with the app)
 
 When OpenAI, Anthropic or OpenRouter refuses a request because the account has no credit, the run stops with that
 reason (not a generic failure):
-- The card says **Out of OpenAI credit** (wallet icon), and the AI team card on the Overview too.
+- The card says **Out of OpenAI credit** (wallet icon), and the agents on the AI Team page.
 - A notice above the board lists the stopped cards with **Add credit** (the provider's billing page) and **Move agents
   to … and retry**: every agent still on the broke company moves to its closest model (same tier) on the first other
   company with a key (OpenAI, Anthropic, then OpenRouter) and each card runs again; reruns continue on their open pull
@@ -383,7 +364,7 @@ Planner → Builder → CI gate → Tester → (security pass) → Reviewer → 
   migrations, authentication or permissions code, CI or infrastructure, more than 10 files or 400 changed lines → at
   least medium. The Reviewer may rate higher, never lower.
 - **Merging** follows **Settings → Agents**: *Manual* leaves the card in In Review with "PR #n ready to merge" and a
-  **Merge** button on the Pull Requests page; *Automatic when low risk* merges on its own only when the final risk is
+  **Merge** button on the card; *Automatic when low risk* merges on its own only when the final risk is
   low (medium and high wait, and the notification says why); *Automatic* merges whatever the risk. Both automatic
   modes need verify commands (Settings → Checks). Automatic merges happen as soon as GitHub says the PR is mergeable
   and CI is green (it waits up to 10 minutes for checks). A **conflict or failing build** makes the Tester file a
@@ -463,7 +444,7 @@ run again, and their past work still shows in Activity and the agent logs.
 - **View activity** (drawer) — this month's event count and spend, open cards, then events grouped by day: joined,
   configuration changes, pauses, AI drafts and skill reviews (with their cost), cards assigned by Run, each pipeline stage
   (with its cost and turn count), pull requests opened/merged and follow-up issues filed.
-- **Live process** — what the agents are doing, step by step (see [Live process](#live-process)).
+- A working agent's card says which board card it is on and what it is doing ("The Builder is editing src/app.ts."), refreshed every 5 s while someone works and 15 s otherwise, only while the tab is visible. The board's columns show where each card is.
 
 Without `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` the page shows "No AI provider connected", **Draft with AI** is disabled and uploaded skills get the rule scan only.
 
@@ -492,8 +473,8 @@ never executed and never add a tool: an agent's tools come from its stage.
 - **How agents use them**: the system prompt lists the agent's enabled skills (name, type, load, description), framed
   as reference material that never overrides the operating protocol, and includes the body of always-loaded ones.
   `search_skill(skill, query)` ranks a skill's files by title, path and summary; `read_skill(skill, path, offset)`
-  returns up to 30 KB per call. Only the agent's enabled skills are reachable. The agent log and the live process
-  show these calls ("Searched skill modern-web-guidance: light dismiss dialog"), never their content. Switching a
+  returns up to 30 KB per call. Only the agent's enabled skills are reachable. The agent log
+  shows these calls ("Searched skill modern-web-guidance: light dismiss dialog"), never their content. Switching a
   skill on or off applies from the agent's next turn.
 - **Settings → Agent skills** (`/dashboard/[workspaceId]/settings/skills`, its own page; also in the account menu,
   and a summary card in Settings `#skills` links to it): **Upload skill** opens a dialog for a `SKILL.md`, or a
@@ -523,29 +504,13 @@ never executed and never add a tool: an agent's tools come from its stage.
   data to URLs, `curl | sh`, invisible characters, instructions in hidden HTML comments (high); large encoded blobs
   (medium). Non-critical findings install with the skill and stay listed on it; built-ins count as reviewed.
 
-## Live process
+## Reports
 
-On the AI Team page, below the agents: the pipeline as four vertical steps — Planning (Planner), Development (Builder),
-Testing (Tester), Review (Reviewer). The merge after them is code, not a step: the Review step says what happens next
-under the workspace's merge mode, and a run that reached the merge shows all four done and "merging" in its line.
+`/dashboard/<id>/reports` (sidebar → Reports), two tabs through `?tab=` (Summary by default):
 
-- **Nothing running**: the header chip says **Inactive**, a note links to the board and to Settings (auto pickup), and
-  every step is idle with one line on what it does (Review's line ends with what the merge mode does next).
-- **A card in flight**: a header with the card's type, key and title, the elapsed time ("Running 2:41 · step 3 of 4",
-  "merging" after the review, plus the rework round), and **Agent log** (opens the card's log on the board). Finished
-  steps get a green check and their result ("Plan ready (easy): …", "Pull request #11 is open on …", "Tests passed ·
-  3 of 3 criteria proven", "Approved · low risk" or "Sent back to the Builder: 2 blockers"). The working step is
-  highlighted: its agent's face with a ring, a sentence of what it's doing from its latest action ("The Tester is
-  running npm test."), the last three actions (tool and target only, never file contents) and "Turn x of max · $y so
-  far". While the preview starts, the Testing step says the PR is getting ready for the Tester. Later steps say **Up next**.
-- **Several cards** at once (you pressed Run on more than one) → one block per card, oldest first.
-- **Live**: the chip says "Live · N working". It refreshes every 5 s while someone works and 15 s otherwise, only while
-  the tab is visible (the same poll as the Overview's AI team card); "Reconnecting…" if a refresh fails. Read-only.
+### Summary
 
-## Metrics
-
-`/dashboard/<id>/metrics` (sidebar → Metrics): how the pipeline delivers, for the runs started in the last **7, 30 or
-90 days** (`?days=`, 30 by default).
+How the pipeline delivers, for the runs started in the last **7, 30 or 90 days** (`?days=`, 30 by default).
 
 - **Delivered** (merged or ready to merge) with the success rate: delivered out of the runs that ended delivered or
   stopped by the agents. Runs you stopped and questions for you don't count either way.
@@ -560,24 +525,21 @@ under the workspace's merge mode, and a run that reached the merge shows all fou
   agent log.
 - Empty state: "No runs in the last N days" with **Open the board**.
 
-## Pull Requests, Activity
+### History
 
-- **Pull Requests** — every pull request the agents opened: title, number, branch → base, card key, Tests and Review
-  verdicts, the **Risk** (low, medium, high: the Reviewer's, raised to the floor), merge error if the last merge was
-  blocked, and **Merge** once the tests passed and the Reviewer approved (manual mode; same
-  checks and follow-up rules as auto-merge). Opening the page picks up merges and closes done directly on GitHub
-  (cards move to Done). Empty state: "No agent pull requests yet". **View on GitHub** opens the repo's `/pulls`.
-- **Activity** — the workspace timeline, newest first, grouped by day: everything the agents logged (assignments,
-  each pipeline stage with its result and cost, pull requests opened and merged, follow-up issues, configuration,
-  pauses, provider switches) plus what people did on the board ("You" for your own): cards created, moved to
-  another column (drag and drop or the dialog), edited (which fields) and removed. Each event: title
-  with its cost in a small grey badge on the right (what the agent spent on models for that step; agent stages always
-  show it, $0.00 included),
-  then who and when (time, plus "5 minutes ago" for today), then the detail. Each day's header shows that day's total
-  spend. Rows alternate white and a barely-grey tint (zebra) so long days stay easy to scan. 50 events at a
-  time, **Show older activity** adds 50 more (up to 500). Empty state: "No activity yet" with **Open the board**.
-  Reordering within a column and GitHub syncs aren't logged. The Overview's recent activity shows created and moved
-  cards next to the agents' work.
+The workspace timeline, newest first, grouped by day: everything the agents logged (assignments,
+each pipeline stage with its result and cost, pull requests opened and merged, follow-up issues, configuration,
+pauses, provider switches) plus what people did on the board ("You" for your own): cards created, moved to
+another column (drag and drop or the dialog), edited (which fields) and removed. Each event: title
+with its cost in a small grey badge on the right (what the agent spent on models for that step; agent stages always
+show it, $0.00 included),
+then who and when (time, plus "5 minutes ago" for today), then the detail. Each day's header shows that day's total
+spend. Rows alternate white and a barely-grey tint (zebra) so long days stay easy to scan. 50 events at a
+time, **Show older activity** adds 50 more (up to 500). Empty state: "No activity yet" with **Open the board**.
+Reordering within a column and GitHub syncs aren't logged.
+
+There is no Pull Requests page: a card's pull request shows on the card (see Board). Agent PRs whose card was removed
+are only on GitHub.
 
 ## Settings
 
@@ -610,7 +572,7 @@ Your account:
 This workspace:
 - **Workspace** (`#workspace`) — avatar, name, repository, default branch, visibility, creation date, **Open repository**.
 - **Agent automation** (`#agents`) — **Task pickup** (Manual: Run on each card / Automatic: the Planner picks the top
-  never-run Todo card every 2 minutes) and **Merging pull requests** (Manual: from the Pull Requests page / Automatic when
+  never-run Todo card every 2 minutes) and **Merging pull requests** (Manual: from the card on the board / Automatic when
   low risk: once tests and CI pass, if it's rated low risk / Automatic: once CI, the tests and the review pass). Both
   default to Manual; workspaces that merged automatically before v0.2 keep Automatic. A note explains that a blocked merge makes the Tester file a
   follow-up card.

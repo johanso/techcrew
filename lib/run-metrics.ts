@@ -2,14 +2,14 @@ import { DIFFICULTIES, REWORK_CAUSES, type Difficulty, type ReworkCause, type Ru
 import { ciForRound, type CiResult } from "@/lib/ci-gate";
 
 /**
- * Metrics page math: how the agent pipeline performs over a period, from the runs started in it. Pure and
+ * Reports page (Summary tab) math: how the agent pipeline performs over a period, from the runs started in it. Pure and
  * client-safe; lib/metrics.ts loads the rows.
  */
 
 export const METRIC_PERIODS = [7, 30, 90] as const;
 export type MetricPeriod = (typeof METRIC_PERIODS)[number];
 
-/** `?days=` on the Metrics page; anything else is the 30-day default. */
+/** `?days=` on the Reports page; anything else is the 30-day default. */
 export function parsePeriod(raw: unknown): MetricPeriod {
   const n = typeof raw === "string" ? Number(raw) : NaN;
   return (METRIC_PERIODS as readonly number[]).includes(n) ? (n as MetricPeriod) : 30;

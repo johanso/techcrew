@@ -20,7 +20,7 @@ import {
 
 import { AgentAvatar } from "@/components/dashboard/agent-avatar";
 import { dashboardHref } from "@/components/dashboard/nav";
-import { PageHeader, SurfaceHeader } from "@/components/dashboard/page-header";
+import { SurfaceHeader } from "@/components/dashboard/page-header";
 import { SectionEmpty, SurfaceEmpty } from "@/components/dashboard/section-empty";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { BarList } from "@/components/metrics/bar-list";
@@ -51,7 +51,7 @@ const DIFFICULTY_LABEL: Record<Difficulty, string> = { easy: "Easy", medium: "Me
 
 /** 7 / 30 / 90 days, as links (the page reads `?days=`), styled like the board's segmented filter. */
 function PeriodTabs({ workspaceId, days }: { workspaceId: number; days: number }) {
-  const href = dashboardHref(workspaceId, "metrics");
+  const href = `${dashboardHref(workspaceId, "reports")}?tab=summary`;
   return (
     <nav aria-label="Period" className="flex gap-1 rounded-lg bg-muted p-1 ring-1 ring-border/70">
       {METRIC_PERIODS.map((period) => {
@@ -59,7 +59,7 @@ function PeriodTabs({ workspaceId, days }: { workspaceId: number; days: number }
         return (
           <Link
             key={period}
-            href={period === 30 ? href : `${href}?days=${period}`}
+            href={period === 30 ? href : `${href}&days=${period}`}
             aria-current={current ? "page" : undefined}
             className={cn(
               "flex h-8 items-center rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
@@ -77,16 +77,16 @@ function PeriodTabs({ workspaceId, days }: { workspaceId: number; days: number }
 
 const share = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : "0%");
 
-/** The Metrics page: how the agent pipeline did on the runs started in the period. The page only loads the data. */
+/** The Reports page's Summary tab: how the agent pipeline did on the runs started in the period. The page loads the data. */
 export function MetricsView({ workspaceId, metrics }: { workspaceId: number; metrics: WorkspaceMetrics }) {
   const { summary, days } = metrics;
   const header = (
-    <PageHeader
-      eyebrow="Pipeline"
-      title="Metrics"
-      description="How the agents deliver: outcomes, rework and what a delivered card costs, for the runs started in the period."
-      actions={<PeriodTabs workspaceId={workspaceId} days={days} />}
-    />
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <p className="max-w-2xl text-sm text-muted-foreground">
+        How the agents deliver: outcomes, rework and what a delivered card costs, for the runs started in the period.
+      </p>
+      <PeriodTabs workspaceId={workspaceId} days={days} />
+    </div>
   );
 
   if (summary.runs === 0) {

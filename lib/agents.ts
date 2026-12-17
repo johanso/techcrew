@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 import { agentActivity, agentRunSteps, agentRuns, agents, db, pullRequests, tasks, workspaces, type AgentRow, type Workspace } from "@/db";
 import {
@@ -16,6 +16,7 @@ import {
   agentModelFor,
   defaultProvider,
   roleDefaultModel,
+  staleDefaultDescription,
   type Agent,
   type AgentKey,
   type AgentModelId,
@@ -24,13 +25,11 @@ import {
   type ProviderStatus,
 } from "@/lib/agent-config";
 import {
-  ACTIVE_RUN_STATUSES,
   AGENT_STAGE,
   MAX_TURNS_MAX,
   MAX_TURNS_MIN,
   STAGE_META,
   isAgentStage,
-  isDifficulty,
   isRunStage,
   parseMergeMode,
   workingAgents,
@@ -38,9 +37,7 @@ import {
 import { getEndedStages, getWorkingAgents } from "@/lib/agent-runs";
 import { getAIKeys, keyStatus } from "@/lib/ai-keys";
 import { ensureBuiltinSkills, getEnabledSkillIds } from "@/lib/agent-skills";
-import { ISSUE_TYPES, type IssueType } from "@/lib/board-config";
-import { ciForRound } from "@/lib/ci-gate";
-import { LIVE_ACTIONS, agentDoingSentence, type LiveRun, type LiveStage } from "@/lib/live-process";
+import { agentDoingSentence, type LiveAction } from "@/lib/agent-doing";
 import { monthCapRefusal } from "@/lib/spend-caps";
 import { getModelCatalog } from "@/lib/model-catalog";
 import { catalogLabel, findModel, isModelId, modelProvider, type ModelCatalog } from "@/lib/model-catalog-config";
@@ -163,7 +160,18 @@ export function agentMaxTurns(row: Pick<AgentRow, "key" | "maxTurns">) {
  * (workspace_id, key).
  */
 export async function ensureDefaultAgents(workspaceId: number) {
-  const existing = await db.select({ key: agents.key }).from(agents).where(eq(agents.workspaceId, workspaceId));
+  const existing = await db.select({ key: agents.key, description: agents.description }).from(agents).where(eq(agents.workspaceId, workspaceId));
+  // Rows still on an old default description move to the current one; the match is exact, so an edit is never overwritten.
+  for (const row of existing) {
+    if (!isAgentKey(row.key)) continue;
+    const fresh = staleDefaultDescription(row.key, row.description);
+    if (fresh) {
+      await db
+        .update(agents)
+        .set({ description: fresh, updatedAt: new Date() })
+        .where(and(eq(agents.workspaceId, workspaceId), eq(agents.key, row.key), eq(agents.description, row.description)));
+    }
+  }
   const missing = AGENT_KEYS.filter((key) => !existing.some((row) => row.key === key));
   if (!missing.length) return ensureBuiltinSkills(workspaceId);
   // Each agent can later move to any company on the AI Team page; they start on one that has a key.
@@ -439,7 +447,7 @@ export async function getAgentTeam(
   };
 }
 
-/** One agent as the Overview and the AI Team page show it live. */
+/** One agent as the AI Team page shows it live. */
 export type TeamMember = Agent & {
   status: AgentStatus;
   /** What it is doing right now, e.g. "Reviewing ACM-142" (a running run at its stage, until its stage ends). */
@@ -458,100 +466,28 @@ export type TeamMember = Agent & {
 const WORK_KINDS: AgentActivityKind[] = ["task_assigned", "task_run", "pull_request", "issue_filed"];
 
 /**
- * Queued and running runs of the workspace with what each agent of the current round did, for the live process.
+ * The latest tool call of each stage in the runs' current round, keyed `<runId>:<stage>` (analysis runs once: any round).
  * Read-only. Steps carry tool names and targets only (agent_run_steps never stores content).
  */
-async function getLiveRuns(workspace: Pick<Workspace, "id" | "name">, rows: AgentRow[]): Promise<LiveRun[]> {
-  const runs = await db
-    .select({ run: agentRuns, number: tasks.number, title: tasks.title, type: tasks.type, pr: pullRequests.number })
-    .from(agentRuns)
-    .innerJoin(tasks, eq(tasks.id, agentRuns.taskId))
-    .leftJoin(pullRequests, eq(pullRequests.runId, agentRuns.id))
-    .where(and(eq(agentRuns.workspaceId, workspace.id), inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES])))
-    .orderBy(asc(agentRuns.startedAt));
-  if (!runs.length) return [];
-
-  const ids = runs.map(({ run }) => run.id);
-  const [steps, activity] = await Promise.all([
-    db
-      .select({
-        runId: agentRunSteps.runId,
-        stage: agentRunSteps.stage,
-        round: agentRunSteps.round,
-        turn: agentRunSteps.turn,
-        tool: agentRunSteps.tool,
-        target: agentRunSteps.target,
-        ok: agentRunSteps.ok,
-        summary: agentRunSteps.summary,
-        costMicros: agentRunSteps.costMicros,
-        at: agentRunSteps.createdAt,
-      })
-      .from(agentRunSteps)
-      .where(inArray(agentRunSteps.runId, ids))
-      .orderBy(asc(agentRunSteps.createdAt), asc(agentRunSteps.turn), asc(agentRunSteps.seq)),
-    // A working stage's spend so far lives on its open task_run activity row (the result row comes at the end).
-    db
-      .select({ agentId: agentActivity.agentId, taskId: agentActivity.taskId, costMicros: agentActivity.costMicros, at: agentActivity.createdAt })
-      .from(agentActivity)
-      .where(and(eq(agentActivity.workspaceId, workspace.id), eq(agentActivity.kind, "task_run"), inArray(agentActivity.taskId, runs.map(({ run }) => run.taskId))))
-      .orderBy(desc(agentActivity.createdAt), desc(agentActivity.id)),
-  ]);
-
-  const prefix = taskKeyPrefix(workspace.name);
-  return runs.map(({ run, number, title, type, pr }): LiveRun => {
-    const stages: LiveRun["stages"] = {};
-    for (const step of steps) {
-      // Analysis runs once (round 0); every other stage is shown for the current rework round.
-      if (step.runId !== run.id || !isAgentStage(step.stage)) continue;
-      if (step.stage !== "analysis" && step.round !== run.reworkRounds) continue;
-      const agent = STAGE_META[step.stage].agent;
-      const row = rows.find((r) => r.key === agent);
-      const live: LiveStage = (stages[step.stage] ??= {
-        turn: 0,
-        maxTurns: row ? agentMaxTurns(row) : AGENT_ROLES[agent].defaults.maxTurns,
-        costMicros: 0,
-        actions: [],
-        end: null,
-      });
-      live.turn = Math.max(live.turn, step.turn);
-      if (step.tool === "result" || step.tool === "stopped") {
-        live.end = { ok: step.tool === "result", summary: step.summary };
-        live.costMicros = step.costMicros;
-      } else {
-        live.actions = [...live.actions, { tool: step.tool, target: step.target, ok: step.ok, at: step.at }].slice(-LIVE_ACTIONS);
-      }
-    }
-    for (const [stage, live] of Object.entries(stages) as [keyof typeof stages, LiveStage][]) {
-      if (live.end) continue;
-      const row = rows.find((r) => r.key === STAGE_META[stage].agent);
-      const open = row && activity.find((a) => a.agentId === row.id && a.taskId === run.taskId && a.at >= run.startedAt);
-      live.costMicros = open?.costMicros ?? 0;
-    }
-    return {
-      runId: run.id,
-      taskId: run.taskId,
-      key: `${prefix}-${number}`,
-      title,
-      type: (ISSUE_TYPES as readonly string[]).includes(type) ? (type as IssueType) : "issue",
-      status: run.status === "queued" ? "queued" : "running",
-      phase: isRunStage(run.stage) ? run.stage : null,
-      round: run.reworkRounds,
-      startedAt: run.startedAt,
-      ci: ciForRound(run.ci, run.reworkRounds),
-      costMicros: run.costMicros,
-      branch: run.branch,
-      pullRequest: pr ?? null,
-      brief: run.brief ?? null,
-      difficulty: isDifficulty(run.difficulty) ? run.difficulty : null,
-      testReport: run.testReport ?? null,
-      reviewerReport: run.reviewerReport ?? null,
-      stages,
-    };
-  });
+async function getLastActions(runs: { id: number; reworkRounds: number }[]) {
+  const last = new Map<string, LiveAction>();
+  if (!runs.length) return last;
+  const steps = await db
+    .select({ runId: agentRunSteps.runId, stage: agentRunSteps.stage, round: agentRunSteps.round, tool: agentRunSteps.tool, target: agentRunSteps.target })
+    .from(agentRunSteps)
+    .where(and(inArray(agentRunSteps.runId, runs.map((run) => run.id)), ne(agentRunSteps.tool, "result"), ne(agentRunSteps.tool, "stopped")))
+    .orderBy(desc(agentRunSteps.createdAt), desc(agentRunSteps.turn), desc(agentRunSteps.seq));
+  for (const step of steps) {
+    const run = runs.find((r) => r.id === step.runId);
+    if (!run || !isAgentStage(step.stage) || (step.stage !== "analysis" && step.round !== run.reworkRounds)) continue;
+    const key = `${step.runId}:${step.stage}`;
+    if (!last.has(key)) last.set(key, { tool: step.tool, target: step.target });
+  }
+  return last;
 }
 
 /**
- * Every agent with its live status, plus the runs in flight, for the Overview and the AI Team page (polled).
+ * Every agent with its live status, for the AI Team page (polled).
  * Read-only: unlike getAgentTeam it never creates agents, so a role without a row yet shows its defaults (ready,
  * never active).
  */
@@ -579,9 +515,12 @@ export async function getTeamOverview(workspace: Pick<Workspace, "id" | "name" |
         number: tasks.number,
         title: tasks.title,
         startedAt: agentRuns.startedAt,
+        branch: agentRuns.branch,
+        pr: pullRequests.number,
       })
       .from(agentRuns)
       .innerJoin(tasks, eq(tasks.id, agentRuns.taskId))
+      .leftJoin(pullRequests, eq(pullRequests.runId, agentRuns.id))
       .where(and(eq(agentRuns.workspaceId, workspace.id), eq(agentRuns.status, "running")))
       .orderBy(agentRuns.startedAt),
     db
@@ -597,19 +536,18 @@ export async function getTeamOverview(workspace: Pick<Workspace, "id" | "name" |
   const outOfCredit = broke && rows.some((row) => modelProvider(activeAgentModel(row)) === broke) ? broke : null;
   const catalog = await getModelCatalog();
 
-  const [ended, runs] = await Promise.all([getEndedStages(runningRows), getLiveRuns(workspace, rows)]);
+  const [ended, lastActions] = await Promise.all([getEndedStages(runningRows), getLastActions(runningRows)]);
   const current = new Map<AgentKey, { label: string; task: NonNullable<TeamMember["task"]>; doing: string | null }>();
   for (const run of runningRows) {
     if (!isRunStage(run.stage)) continue;
     const key = `${prefix}-${run.number}`;
-    const live = runs.find((r) => r.runId === run.id);
     for (const agent of workingAgents(run.stage, ended.get(run.id) ?? [])) {
       if (current.has(agent)) continue;
       const { verb } = STAGE_META[AGENT_STAGE[agent]];
       current.set(agent, {
         label: `${verb} ${key}`,
         task: { key, title: run.title, startedAt: run.startedAt },
-        doing: live ? agentDoingSentence(agent, live) : null,
+        doing: agentDoingSentence(agent, { key, pullRequest: run.pr, branch: run.branch }, lastActions.get(`${run.id}:${AGENT_STAGE[agent]}`)),
       });
     }
   }
@@ -635,7 +573,7 @@ export async function getTeamOverview(workspace: Pick<Workspace, "id" | "name" |
     };
   });
 
-  return { members, monthSpendMicros, monthlyCapCents: workspace.monthlyCostCapCents, outOfCredit, runs, mergeMode: parseMergeMode(workspace.agentMergeMode) };
+  return { members, monthSpendMicros, monthlyCapCents: workspace.monthlyCostCapCents, outOfCredit, mergeMode: parseMergeMode(workspace.agentMergeMode) };
 }
 
 export type TeamOverview = Awaited<ReturnType<typeof getTeamOverview>>;

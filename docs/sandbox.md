@@ -242,12 +242,12 @@ CI gate passed ─▶ preview-<round>-start (Inngest step, beside the reviews)  
 - **Vite's host check**: the container gets `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<container>,<public host>`, so
   `vite preview` answers both the internal name and the public host.
 - **Stopped** when the pull request is merged or closed (`completeMerge`, `closeWithoutMerge`: the merge paths, the
-  board sync and the Pull Requests page), when the run is stopped or replaced (`finishRun` with `cancelled`,
+  board sync), when the run is stopped or replaced (`finishRun` with `cancelled`,
   `replaceWaitingRuns`), and two hours after it started (`preview-sweep`, an Inngest cron every 10 minutes, which also
   removes leftovers of previews that already ended). A run that fails keeps its preview until one of those.
 - **Agent log**: one `preview` row per round, after the development stage: the host and "Running at … (ready in
   23.0 s, commit abc1234)" or why it failed. Never the output.
-- **Links**: "View preview" in the card's ⋯ menu and on the Pull Requests row while the preview is running.
+- **Links**: "View preview" in the card's ⋯ menu while the preview is running.
 - **For a browser on the sandbox host** (`getRunPreviewEndpoint(runId)`): join `previewTarget(runId).network` and open
   `internalUrl`. Docker's embedded DNS doesn't answer inside gVisor containers, so a browser under `runsc` needs
   `--add-host=<container>:<address>` (the endpoint's `address`).

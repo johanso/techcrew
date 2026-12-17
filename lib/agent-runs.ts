@@ -9,6 +9,7 @@ import { catalogLabel } from "@/lib/model-catalog-config";
 import { VISUAL_REFERENCE_KINDS } from "@/lib/reference-config";
 import {
   ACTIVE_RUN_STATUSES,
+  RISK_LEVELS,
   LOGGED_STAGE_META,
   isAgentStage,
   isLoggedStage,
@@ -19,6 +20,7 @@ import {
   type AgentStage,
   type BoardCardRun,
   type LoggedStage,
+  type RiskLevel,
   type RunFailure,
   type RunStage,
   type RunStatus,
@@ -216,6 +218,10 @@ export async function getLatestRuns(workspaceId: number) {
       prNumber: pullRequests.number,
       prUrl: pullRequests.url,
       prGate: pullRequests.gate,
+      prTests: pullRequests.testStatus,
+      prReview: pullRequests.reviewStatus,
+      prRisk: pullRequests.risk,
+      prMergeError: pullRequests.mergeError,
     })
     .from(agentRuns)
     .leftJoin(pullRequests, eq(pullRequests.runId, agentRuns.id))
@@ -231,7 +237,18 @@ export async function getLatestRuns(workspaceId: number) {
       stage: isRunStage(row.stage) ? row.stage : null,
       error: row.error,
       failure: row.failure ?? null,
-      pullRequest: row.prNumber !== null && row.prUrl ? { number: row.prNumber, url: row.prUrl, gate: gateLine(gateOf(row.prGate))?.text ?? null } : null,
+      pullRequest:
+        row.prNumber !== null && row.prUrl
+          ? {
+              number: row.prNumber,
+              url: row.prUrl,
+              gate: gateLine(gateOf(row.prGate))?.text ?? null,
+              testStatus: row.prTests === "passed" || row.prTests === "failed" ? row.prTests : "pending",
+              reviewStatus: row.prReview === "approved" || row.prReview === "changes_requested" ? row.prReview : "pending",
+              risk: (RISK_LEVELS as readonly string[]).includes(row.prRisk ?? "") ? (row.prRisk as RiskLevel) : null,
+              mergeError: row.prMergeError,
+            }
+          : null,
       ci: ciForRound(row.ci, row.reworkRounds)?.state ?? null,
       preview: runningPreviewUrl(row.preview),
       waiting: parseRunWaiting(row.waiting),

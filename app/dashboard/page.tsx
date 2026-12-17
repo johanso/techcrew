@@ -7,5 +7,5 @@ import { listWorkspaces } from "@/lib/workspaces";
 export default async function DashboardIndexPage() {
   const user = await requireUser("/dashboard");
   const [newest] = await listWorkspaces(user.id);
-  redirect(newest ? `/dashboard/${newest.id}` : "/workspaces/new");
+  redirect(newest ? `/dashboard/${newest.id}/board` : "/workspaces/new");
 }

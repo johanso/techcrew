@@ -2103,7 +2103,7 @@ export async function readyToMerge(runId: number) {
         : mode === "auto_low_risk"
         ? `It's ${risk} risk${ctx.run.reviewerReport?.riskReasons.length ? ` (${ctx.run.reviewerReport.riskReasons.join(" ")})` : ""}; only low-risk changes merge on their own.`
         : "Tests and review passed.";
-    await notifyPullRequest(ctx, "is ready to merge", `${why} Merge it from the card or the Pull Requests page.`);
+    await notifyPullRequest(ctx, "is ready to merge", `${why} Merge it from the card on the board.`);
     return { autoMerge: false };
   }
   return { autoMerge: true };
@@ -2112,7 +2112,7 @@ export async function readyToMerge(runId: number) {
 /** Auto merge gave up waiting on GitHub's checks: the pull request now waits for the user. */
 export async function mergeTimedOut(runId: number) {
   const ctx = await requireContext(runId);
-  const reason = "Checks were still running after 10 minutes. Merge it from Pull Requests once they pass.";
+  const reason = "Checks were still running after 10 minutes. Merge it from the card once they pass.";
   await finishRun(runId, "awaiting_merge", reason);
   await notifyPullRequest(ctx, "is waiting for its checks", reason);
 }
@@ -2132,7 +2132,7 @@ export async function notifyMerged(runId: number) {
     kind: "merged",
     title: `Merged ${pr ? `PR #${pr}` : "the pull request"} of ${ctx.key}`,
     body: ctx.task.title,
-    href: `/dashboard/${ctx.workspace.id}/pull-requests`,
+    href: `/dashboard/${ctx.workspace.id}/board`,
     taskId: ctx.task.id,
   });
 }
@@ -2148,7 +2148,7 @@ async function notifyPullRequest(ctx: RunContext, what: string, body: string) {
     kind: "pr_ready",
     title: `${pr ? `PR #${pr}` : "The pull request"} of ${ctx.key} ${what}`,
     body,
-    href: `/dashboard/${ctx.workspace.id}/pull-requests`,
+    href: `/dashboard/${ctx.workspace.id}/board`,
     taskId: ctx.task.id,
   });
 }

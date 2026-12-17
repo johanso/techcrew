@@ -198,7 +198,7 @@ export async function stopCardAction(workspaceId: number, cardId: string): Promi
 }
 
 /**
- * Merge from the card, for a run waiting on a manual merge. Same checks as the Pull Requests page (mergeManually).
+ * Merge from the card, for a run waiting on a manual merge. Same checks as any manual merge (mergeManually).
  * The client reloads the board afterwards: the card moves to Done, or a blocked merge adds the Tester's follow-up card.
  */
 export async function mergeCardAction(workspaceId: number, cardId: string): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -242,7 +242,7 @@ export async function syncIssuesAction(workspaceId: number, options: { includeBo
   if (!auth) return { ok: false, reason: "error" };
   const result = await syncWorkspaceIssues(auth.workspace);
   if (!result.ok) return result;
-  // Agent PRs merged or closed on GitHub directly: cards show it without a visit to the Pull Requests page.
+  // Agent PRs merged or closed on GitHub directly: cards show it on the next sync.
   const pullRequestsChanged = await refreshOpenPullRequests(auth.workspace).catch((error) => {
     console.warn("[board] pull request refresh failed", error);
     return 0;

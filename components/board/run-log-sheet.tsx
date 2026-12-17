@@ -58,7 +58,7 @@ const STAGE_END: Record<RunLogEnd["kind"], { icon: LucideIcon; tone: string; box
   stopped: { icon: CircleAlertIcon, tone: "text-error", box: "bg-error/6 ring-error/20" },
 };
 
-/** How each tool reads in the log: "Read src/app.ts", "Edited README.md" … (labels shared with the live process). */
+/** How each tool reads in the log: "Read src/app.ts", "Edited README.md" …. */
 const TOOL_ICON: Record<string, LucideIcon> = {
   list_files: FolderTreeIcon,
   read_file: FileTextIcon,

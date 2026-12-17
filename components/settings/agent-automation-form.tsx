@@ -18,7 +18,7 @@ const PICKUP: OptionCard<Mode>[] = [
 ];
 
 const MERGE: OptionCard<MergeMode>[] = [
-  { value: "manual", icon: HandIcon, label: "Manual", description: "Approved, tested pull requests wait for you on the Pull Requests page." },
+  { value: "manual", icon: HandIcon, label: "Manual", description: "Approved, tested pull requests wait for you to merge them on the board." },
   {
     value: "auto_low_risk",
     icon: ShieldCheckIcon,

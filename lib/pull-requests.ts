@@ -1,10 +1,10 @@
 import "server-only";
 
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 
 import { agentRuns, db, pullRequests, tasks, workspaces, type PullRequestRow, type Workspace } from "@/db";
-import { RISK_LEVELS, isActiveRun, type RiskLevel, type RunStatus } from "@/lib/agent-run-config";
-import { createRun, finishRun, placeTask, replaceWaitingRuns, runningPreviewUrl } from "@/lib/agent-runs";
+import { isActiveRun, type RunStatus } from "@/lib/agent-run-config";
+import { createRun, finishRun, placeTask, replaceWaitingRuns } from "@/lib/agent-runs";
 import { getAgentRow, logAgentActivity, taskKeyPrefix } from "@/lib/agents";
 import { createAgentTask } from "@/lib/board";
 import { GithubError, getCommitChecks, getGithubAccount, getGithubToken, getPullRequest, mergePullRequest } from "@/lib/github";
@@ -12,8 +12,6 @@ import { gateGitTarget, mergeBaseIntoHead, removeGateWorktree, worktreeArchive }
 import {
   buildGate,
   conflictMessage,
-  gateLine,
-  gateOf,
   headMoved,
   headMovedMessage,
   notVerifiedMessage,
@@ -33,7 +31,7 @@ import { noreplyEmail } from "@/lib/user-identity";
 import { verifyCommandsOf } from "@/lib/verify-config";
 
 /**
- * Agent pull requests: merging (automatically after review + tests, or from the Pull Requests page), the tester's
+ * Agent pull requests: merging (automatically after review + tests, or from the board card), the tester's
  * follow-up card when a merge is blocked by a conflict or a failing build, carrying a pull request over to the next
  * run (a rerun of its card, or the run of its follow-up card) and keeping state in step with GitHub.
  */
@@ -314,7 +312,7 @@ async function blockMerge(workspace: PrWorkspace, pr: PullRequestRow, reason: st
     kind: "merge_blocked",
     title: `PR #${pr.number} couldn't be merged`,
     body: `${reason}${followUpKey ? ` The Tester filed ${followUpKey}: run it and the agents fix this pull request.` : ""}`,
-    href: `/dashboard/${workspace.id}/pull-requests`,
+    href: `/dashboard/${workspace.id}/board`,
     taskId: pr.taskId,
   });
   return { status: "blocked", reason, followUpKey };
@@ -386,7 +384,7 @@ export async function createCardRun(
 }
 
 /**
- * A user's Merge (Pull Requests page or board card): only for PRs that passed review and tests, then the same checks
+ * A user's Merge (board card): only for PRs that passed review and tests, then the same checks
  * as auto-merge (mergeable, CI green). A conflict or failing build makes the Tester file a follow-up card instead.
  */
 export async function mergeManually(pr: PullRequestRow): Promise<{ ok: true; note?: string } | { ok: false; error: string }> {
@@ -468,62 +466,3 @@ export async function getRerunPullRequest(workspace: PrWorkspace, taskId: number
     return null;
   }
 }
-
-export type PullRequestView = {
-  id: number;
-  number: number;
-  url: string;
-  title: string;
-  headBranch: string;
-  baseBranch: string;
-  state: "open" | "merged" | "closed";
-  /** The Reviewer's decision. */
-  reviewStatus: "pending" | "approved" | "changes_requested";
-  /** The final risk rating (the Reviewer's, raised to the floor); null until reviewed. */
-  risk: RiskLevel | null;
-  testStatus: "pending" | "passed" | "failed";
-  mergeError: string | null;
-  /** What the merge gate last saw (checks on the current base, head moved …), shown on the row. */
-  gate: { text: string; tone: "pass" | "fail" | "neutral" } | null;
-  /** Merge is offered once the tests passed and the Reviewer approved. */
-  canMerge: boolean;
-  task: { key: string; title: string } | null;
-  runStatus: RunStatus | null;
-  /** The public URL of the run's preview while it's running, else null. */
-  previewUrl: string | null;
-  createdAt: string;
-  mergedAt: string | null;
-};
-
-export async function listPullRequests(workspace: Pick<Workspace, "id" | "name">): Promise<PullRequestView[]> {
-  const rows = await db
-    .select({ pr: pullRequests, taskNumber: tasks.number, taskTitle: tasks.title, runStatus: agentRuns.status, preview: agentRuns.preview })
-    .from(pullRequests)
-    .leftJoin(tasks, eq(tasks.id, pullRequests.taskId))
-    .leftJoin(agentRuns, eq(agentRuns.id, pullRequests.runId))
-    .where(eq(pullRequests.workspaceId, workspace.id))
-    .orderBy(desc(pullRequests.createdAt))
-    .limit(100);
-  const prefix = taskKeyPrefix(workspace.name);
-  return rows.map(({ pr, taskNumber, taskTitle, runStatus, preview }) => ({
-    id: pr.id,
-    number: pr.number,
-    url: pr.url,
-    title: pr.title,
-    headBranch: pr.headBranch,
-    baseBranch: pr.baseBranch,
-    state: pr.state as PullRequestView["state"],
-    reviewStatus: pr.reviewStatus as PullRequestView["reviewStatus"],
-    risk: (RISK_LEVELS as readonly string[]).includes(pr.risk ?? "") ? (pr.risk as RiskLevel) : null,
-    testStatus: pr.testStatus as PullRequestView["testStatus"],
-    mergeError: pr.mergeError,
-    gate: gateLine(gateOf(pr.gate)),
-    canMerge: pr.state === "open" && pr.reviewStatus === "approved" && pr.testStatus === "passed",
-    task: taskNumber !== null && taskTitle !== null ? { key: `${prefix}-${taskNumber}`, title: taskTitle } : null,
-    runStatus: (runStatus as RunStatus | null) ?? null,
-    previewUrl: pr.state === "open" ? runningPreviewUrl(preview) : null,
-    createdAt: pr.createdAt.toISOString(),
-    mergedAt: pr.mergedAt?.toISOString() ?? null,
-  }));
-}
-

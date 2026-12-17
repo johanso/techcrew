@@ -386,7 +386,7 @@ owner's development database is shared with `main`, and a later migration drops 
 
 ## task_events
 
-What people did to cards, for the Activity page (`lib/task-events.ts`). Creating a card needs no row
+What people did to cards, for Reports → History (`lib/task-events.ts`). Creating a card needs no row
 (`tasks.created_by_id` says it); reordering within a column isn't logged.
 
 | Column | Type | Null | Default | Notes |
@@ -558,7 +558,7 @@ Pull requests the Builder opened. One per run; rework rounds push to the same PR
 | `task_id`, `run_id` | integer | yes | | → `tasks.id` / `agent_runs.id`, `SET NULL`. `task_id` is the card the PR was opened for; `run_id` the run working on it now (a rerun, or the run of its follow-up card, takes it over: `adoptPullRequest`). |
 | `number`, `github_id`, `url` | int / bigint / text | no | | The GitHub PR. |
 | `title`, `head_branch`, `base_branch` | text | no | | |
-| `state` | text | no | | `open`, `merged`, `closed`. Refreshed from GitHub on the Pull Requests page. |
+| `state` | text | no | | `open`, `merged`, `closed`. Refreshed from GitHub by the board's sync. |
 | `review_status` | text | no | `pending` | The Reviewer's decision: `pending`, `approved`, `changes_requested`. Reset to `pending` on rework. |
 | `risk` | text | yes | | The final risk (the Reviewer's, raised to the floor): `low`, `medium`, `high`. Null until reviewed; reset on rework. |
 | `test_status` | text | no | `pending` | `pending`, `passed`, `failed`. |

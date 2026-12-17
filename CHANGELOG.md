@@ -8,14 +8,25 @@ heading. See [Releasing](docs/roadmap.md#releasing).
 
 ## [Unreleased]
 
+### Changed
+- **Fewer screens**: the sidebar is now **Board, AI Team, Reports**. The Board is the home page (`/dashboard` and
+  `/dashboard/<id>` open it) and carries the "Get started" checklist while a step is open. **Reports** joins Metrics
+  (tab **Summary**, `?days=` kept) and Activity (tab **History**, `?show=` kept). A card's pull request now shows its
+  **Tests**, **Review** and **Risk** chips, the merge gate's line and the last merge error on the card itself. The
+  old `/pull-requests`, `/metrics` and `/activity` URLs redirect.
+- Existing agents whose description is still one of the previous defaults get the current one; edited descriptions
+  are never touched.
+
 ### Added
 - **The merge gate** (docs/improvement-plan.md part 3). Every merge, automatic or manual, now goes one at a time per
   workspace and refuses a branch that changed after the Reviewer approved it. With checks and the sandbox, it merges the
   current base into the reviewed commit in a temporary copy, runs every check there, and merges on GitHub pinned to that
   commit; a conflict or failing check files the Tester's follow-up card. Without checks or sandbox, a manual merge says
-  "Not verified" and an automatic one waits for you. The result shows on the Pull Requests row and the board card.
+  "Not verified" and an automatic one waits for you. The result shows on the board card.
   Migration 0027 adds `pull_requests.reviewed_head_sha` and `pull_requests.gate`.
 ### Removed
+- The **Overview** page, the **Pull Requests** page and the **Live process** on the AI Team page (the board's columns
+  show where each card is; a working agent's card still says what it is doing).
 - **The Brain** (project memory): the Brain page and its sidebar entry, notes, signals, the librarian and its
   proposals, **Remember this** (card menu and agent log), the "Why was this rejected?" question, the memory settings,
   the `memory-librarian` Inngest functions, the agents' `search_memory` / `read_memory` tools and Memory block, and the

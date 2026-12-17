@@ -11,7 +11,7 @@ import { missingImageNote } from "@/lib/reference-images";
 
 /**
  * TechTeam's tools for a CLI agent's stage, as an MCP registry (lib/mcp-protocol.ts). The same tools an API turn gets
- * (toolsFor: the stage decides the tools), through the same callTool path, so the agent log, the live process, references,
+ * (toolsFor: the stage decides the tools), through the same callTool path, so the agent log, references,
  * skills, the sandbox and the merge tools behave the same. Every call is logged as it happens. The finish tool stores
  * the stage's result for the stage's step to read after the chunk (lib/agent-pipeline.ts cliTurn).
  */

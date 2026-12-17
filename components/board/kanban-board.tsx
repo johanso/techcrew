@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   closestCorners,
@@ -97,11 +97,14 @@ export function KanbanBoard({
   ai,
   openLogFor,
   linksEnabled,
+  setup,
 }: {
   workspaceId: number;
   /** Whether the server has file storage for card references. */
   /** Whether the server can capture links (a sandbox host). */
   linksEnabled: boolean;
+  /** The "Get started" checklist (null once every step is done), shown under the header. */
+  setup?: ReactNode;
   initial: BoardData;
   repo: string;
   /** The team's provider and which companies have a key, for the out-of-credit notice. */
@@ -536,6 +539,8 @@ export function KanbanBoard({
           </>
         }
       />
+
+      {setup}
 
       <BoardToolbar filters={filters} onChange={setFilters} counts={counts} visible={visibleTotal} total={total} />
 

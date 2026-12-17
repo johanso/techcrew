@@ -21,7 +21,7 @@ import { AgentAvatar, UserInitial } from "@/components/dashboard/agent-avatar";
 import type { ActivityItem, ActivityKind } from "@/lib/activity";
 import { cn } from "@/lib/utils";
 
-/** Icon + tone per activity kind. Shared by the Overview, the Activity page and an agent's activity drawer. */
+/** Icon + tone per activity kind. Shared by the Reports page's History tab and an agent's activity drawer. */
 export const ACTIVITY_KIND: Record<ActivityKind, { icon: LucideIcon; tone: string }> = {
   joined: { icon: UserPlusIcon, tone: "text-brand-emphasis" },
   configured: { icon: SlidersHorizontalIcon, tone: "text-action" },

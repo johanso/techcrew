@@ -44,7 +44,7 @@ export function isTeamAgentKey(value: unknown): value is TeamAgentKey {
   return typeof value === "string" && (AGENT_KEYS as readonly string[]).includes(value);
 }
 
-/** Identity shown wherever an agent appears (board cards, activity, overview). Fixed per role. */
+/** Identity shown wherever an agent appears (board cards, activity). Fixed per role. */
 export type Agent = { id: AgentKey; name: string; role: string; tone: AgentTone };
 
 // ── Models ─────────────────────────────────────────────────────────────────────
@@ -295,6 +295,24 @@ Boundaries:
     },
   },
 };
+
+/**
+ * Descriptions an agent was created with before the roles changed (git history of this file, commit a190c2b and
+ * earlier). A row still holding one of these exactly was never edited by its owner.
+ */
+const PREVIOUS_DESCRIPTIONS: Record<AgentKey, string[]> = {
+  analyst: ["Breaks cards down into clear plans with acceptance criteria, risks and estimates before work starts."],
+  developer: ["Implements planned cards on a branch and opens small, tested pull requests."],
+  tester: ["Writes and runs tests, reproduces bugs and reports results on cards and pull requests."],
+  reviewer: ["Reviews pull requests for correctness, security and code quality before a human approves them."],
+  security: [],
+  lead: [],
+};
+
+/** The current default description when `current` is exactly one of this role's previous defaults, else null (owner-edited text is never touched). */
+export function staleDefaultDescription(key: AgentKey, current: string): string | null {
+  return PREVIOUS_DESCRIPTIONS[key].includes(current) ? AGENT_ROLES[key].defaults.description : null;
+}
 
 // ── Formatting ─────────────────────────────────────────────────────────────────
 

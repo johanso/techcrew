@@ -258,7 +258,7 @@ export const agentTaskRun = inngest.createFunction(
     }
 
     // Merge: automatic (Settings → Agents: always, or when the change is low risk) waits for GitHub and CI;
-    // otherwise it waits for the owner on the Pull Requests page.
+    // otherwise it waits for the owner on the board.
     const { autoMerge } = await step.run("ready-to-merge", () => readyToMerge(runId));
     if (!autoMerge) return { awaitingMerge: true };
     for (let attempt = 1; attempt <= MERGE_ATTEMPTS; attempt++) {

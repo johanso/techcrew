@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Visual vocabulary for issues: type, priority and column colors. Shared by the board, the
- * create dialog and the Overview so the same thing always looks the same.
+ * create dialog so the same thing always looks the same.
  *
  * Status colors appear on icons, dots and tints only — labels stay neutral text, because the
  * palette's status colors fail WCAG AA as small text on light surfaces.
