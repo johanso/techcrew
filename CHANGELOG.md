@@ -8,6 +8,11 @@ heading. See [Releasing](docs/roadmap.md#releasing).
 
 ## [Unreleased]
 
+### Removed
+- **The `cn` npm package and the S3 importer.** The shadcn primitives import `cn` from `@/lib/utils`; `npm run storage:import-s3`,
+  `npm run backup -- --with-s3` and `@aws-sdk/client-s3` are gone (the one-time migration from the hosted version is over;
+  `npm run doctor` still warns about leftover `S3_*` variables in `.env`).
+
 ### Added
 - **The Brain, part A (foundation)**: a **Brain** page where you keep the notes your agents read before they work.
   Project notes live as files in the repository (`.techteam/memory/conventions.md`, the always-loaded core, and

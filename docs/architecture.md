@@ -137,7 +137,7 @@ drizzle.config.ts            drizzle-kit config (public schema only)
 docs/                        This documentation
 drizzle/                     SQL migrations + snapshots (generated; 0000_baseline = schema as of 2026-11)
 test/                        Test helpers (server-only stand-in); tests live next to their modules (*.test.ts)
-scripts/                     doctor.mjs, start-local.mjs, local-db.mjs, backup.mjs, restore.mjs, import-s3.mjs, db-baseline.mjs,
+scripts/                     doctor.mjs, start-local.mjs, local-db.mjs, backup.mjs, restore.mjs, db-baseline.mjs,
                              sync-agent-skills.mjs, cli-isolation-check.mts (the npm run commands; logic in lib/doctor, lib/backup)
 deploy/                      setup.sh: prepares a fresh Ubuntu 24.04 VPS as the sandbox host (idempotent)
 agent-skills/                Built-in skills vendored at pinned commits (sources.json, catalog.json, <slug>/)

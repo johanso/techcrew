@@ -27,12 +27,10 @@
     "check": "next typegen && tsc --noEmit && eslint . && vitest run",
     "backup": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env scripts/backup.mjs",
     "restore": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env scripts/restore.mjs",
-    "skills:sync": "node scripts/sync-agent-skills.mjs",
-    "storage:import-s3": "node --env-file=.env scripts/import-s3.mjs"
+    "skills:sync": "node scripts/sync-agent-skills.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",
-    "@aws-sdk/client-s3": "^3.1161.0",
     "@base-ui/react": "^1.7.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",

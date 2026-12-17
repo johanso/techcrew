@@ -14,8 +14,6 @@ Reads DATABASE_URL (a remote database) or, when it is unset, the embedded databa
 
 Options
   --out <file>   Where to write it (default: techteam-backup-<date>-<time>.tar.gz in this folder)
-  --with-s3      Also copy every object of the old S3 bucket (S3_BUCKET, S3_REGION, S3_ENDPOINT,
-                 S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY from the environment; read only)
   --yes          Continue when agent runs are in flight (asked when you are at a terminal)
   --help         This text
 `;
@@ -31,7 +29,6 @@ try {
   await runExport({
     env: process.env,
     out: args.out,
-    withS3: args.withS3,
     yes: args.yes,
     interactive,
     log: (message) => console.log(message),

@@ -65,7 +65,6 @@ To move to another computer, run `npm run backup` on the old one and `npm run re
 | `npm run smoke -- --repo <owner/name>` | Maintainers: one card through the whole agent pipeline in simulated mode against a throwaway GitHub repository (its name must contain `smoke`, `throwaway` or `scratch`); it cleans up after itself. See [docs/testing.md](docs/testing.md). |
 | `npm run db:local` | Only the embedded database (`npm run dev` starts it for you). |
 | `npm run db:migrate` / `db:generate` / `db:studio` | Apply migrations / write one after editing `db/schema.ts` / browse the data. `db:baseline` and `db:push` are for old or throwaway databases. |
-| `npm run storage:import-s3` | One time: copy files from the old S3 bucket of the hosted version. |
 | `npm run skills:sync` | Maintainers: re-vendor the built-in agent skills at their pinned commits. |
 | `npm run check` | Route types, `tsc`, ESLint and unit tests. Run before every commit; CI also runs the build. |
 | `npm test` / `npm run lint` / `npm run build` | Unit tests (Vitest) / ESLint / production build. |

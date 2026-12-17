@@ -72,7 +72,6 @@ the whole pipeline with scripted agents (no model, no spend, but real GitHub wor
 | `npm run db:local` | Only the embedded database. `npm run dev` already starts it. |
 | `npm run db:migrate` / `db:generate` / `db:studio` | Apply migrations / write one after changing `db/schema.ts` / browse the data. [data-model.md](data-model.md#schema-changes). |
 | `npm run inngest:dev` | Only the Inngest Dev Server. |
-| `npm run storage:import-s3` | One time, if your files are still in the old S3 bucket: [Coming from the hosted version](#coming-from-the-hosted-version). |
 | `npm run skills:sync` | Maintainers: re-vendor the built-in agent skills. |
 | `npm run check` / `npm test` / `npm run build` | Types, lint and unit tests / unit tests / production build. |
 
@@ -211,20 +210,17 @@ Open the app, **Continue with GitHub** (the same account: it recognizes your use
 
 Earlier versions used a hosted Postgres and sign-in service, an S3 bucket, Cloudhike Jobs and Switch Trust. They are
 gone: delete `AUTH_*`, `S3_*`, `JOBS_*`, `SWITCH_*`, `PUBLIC_APP_URL` and `GITHUB_CLIENT_SECRET` from your `.env`
-(`npm run doctor` lists what it finds). To bring the old data over, on a computer that can still reach the old database and
-bucket, install this version and run the backup once with the old settings in the environment for that one command only
-(keep them out of the new setup's `.env`):
+(`npm run doctor` lists what it finds). The one-time importer for the old S3 bucket (`storage:import-s3`, `backup --with-s3`)
+was removed: files that only exist in that bucket are not copied any more. To bring the old database over, on a computer
+that can still reach it, install this version and run the backup once with `DATABASE_URL` set for that one command only
+(keep it out of the new setup's `.env`):
 
 ```bash
-# bash; PowerShell: $env:DATABASE_URL="..." etc.
-# S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY (+ S3_ENDPOINT) for --with-s3
-DATABASE_URL=postgresql://... S3_BUCKET=... npm run backup -- --with-s3
+# bash; PowerShell: $env:DATABASE_URL="..." first
+DATABASE_URL=postgresql://... npm run backup
 ```
 
-`--with-s3` copies every object of the bucket (read only, nothing is deleted there) next to the local files. Then restore
-it as above. If your database was already migrated to this version and only the files are missing, put the old `S3_*`
-variables in `.env` and run `npm run storage:import-s3` instead: it copies every object under the same key into
-`<data dir>/files`, skips files already there, never deletes from S3 and is safe to run again. The first sign-in on a
+Then restore it as above. The first sign-in on a
 database with exactly one existing user asks whether to adopt that user's data with your GitHub account: answer
 **Adopt** (run `npm run db:migrate` first on an existing database).
 

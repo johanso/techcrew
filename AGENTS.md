@@ -68,7 +68,6 @@ npm run db:baseline  # once, for a database created with db:push before migratio
 npm run db:studio    # inspect data
 npm run db:local     # only the embedded Postgres (npm run dev starts it when DATABASE_URL is unset)
 npm run backup       # one .tar.gz of the database and files, no secrets (-- --out <file>); npm run restore -- <file> into an empty database
-npm run storage:import-s3  # one time: copy files from the old S3 bucket (needs the old S3_* variables)
 npm run inngest:dev  # only the Inngest Dev Server (pinned version; npm run dev already starts it) — needed by Run, auto pickup, auto-merge
 npm run start:local  # stable mode: production build (rebuilds when the code changed) + database + pinned Inngest, one terminal
 npm run smoke -- --repo <owner/name>  # one simulated card through the whole pipeline on a throwaway repo, own stack and ports; touches GitHub, not part of check (docs/testing.md#smoke-test)
@@ -290,8 +289,8 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           broken at nullable columns), rows.mjs (select/insert SQL, value checks), manifest.mjs,
                           archive-paths.mjs + tar.mjs (system `tar`, archive is untrusted), export.mjs (read-only
                           snapshot, cursor), import.mjs (one transaction, never into a non-empty database), adoption.mjs
-                          (github_user_id for sign-in), connection.mjs. s3-source.mjs and storage-key.mjs are shared with
-                          import-s3 and lib/storage.ts.
+                          (github_user_id for sign-in), connection.mjs. storage-key.mjs is shared with
+                          lib/storage.ts.
   doctor/                 Plain .mjs behind `npm run doctor`: checks.mjs (the checks, over injectable probes), probes.mjs (real
                           probes: ports, database, GitHub, Claude Code), env-hygiene.mjs (obsolete `.env` names, names only),
                           claude.mjs, report.mjs. Never prints a secret or a value from `.env`. Tested.
@@ -435,7 +434,7 @@ scripts/                  sandbox-setup.mjs (`npm run sandbox:setup`: sandbox im
                           local-db.mjs (`db:local`: the embedded Postgres when DATABASE_URL is unset; settings in
                           lib/local-db-config.mjs, shared with db/index.ts and drizzle.config.ts),
                           backup.mjs / restore.mjs (`npm run backup` / `restore`, docs/setup.md#moving-to-another-computer;
-                          the logic is in lib/backup/), import-s3.mjs (storage:import-s3),
+                          the logic is in lib/backup/),
                           db-baseline.mjs (mark migrations applied on a pushed DB), sync-agent-skills.mjs (skills:sync),
                           cli-isolation-check.mts (agents on the plan: isolation check; spends plan usage, ask first).
 deploy/                   setup.sh: prepares a fresh Ubuntu 24.04 VPS (firewall, swap, Docker, gVisor for agent sandboxes,
