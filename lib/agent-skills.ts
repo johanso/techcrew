@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { agentSkillAssignments, agentSkillFiles, agentSkills, agents, db, type AgentSkillRow } from "@/db";
-import { AGENT_KEYS, isAgentKey, type AgentKey } from "@/lib/agent-config";
+import { AGENT_KEYS, isTeamAgentKey, type AgentKey } from "@/lib/agent-config";
 import { isSkillLoad, isSkillSource, isSkillType, sortRoles, type SkillScan, type SkillView } from "@/lib/agent-skills-config";
 import { BUILTIN_SKILLS, builtinSkill, readBuiltinFile } from "@/lib/builtin-skills";
 import { cleanSkillPath, parseFrontmatter } from "@/lib/skill-format";
@@ -90,7 +90,7 @@ export async function ensureBuiltinSkills(workspaceId: number, force = false) {
     const skillId = ids.get(skill.slug);
     if (!skillId) return [];
     return team
-      .filter((agent) => isAgentKey(agent.key) && skill.roles.includes(agent.key))
+      .filter((agent) => isTeamAgentKey(agent.key) && skill.roles.includes(agent.key))
       .filter((agent) => !assigned.some((a) => a.agentId === agent.id && a.skillId === skillId))
       .map((agent) => ({ agentId: agent.id, skillId, enabled: true }));
   });
@@ -134,7 +134,7 @@ export async function getSkillLibrary(workspaceId: number): Promise<SkillView[]>
       .where(and(eq(agents.workspaceId, workspaceId), eq(agentSkillAssignments.enabled, true))),
   ]);
   return rows
-    .map((row) => toSkillView(row, enabled.filter((e) => e.skillId === row.id && isAgentKey(e.key)).map((e) => e.key as AgentKey)))
+    .map((row) => toSkillView(row, enabled.filter((e) => e.skillId === row.id && isTeamAgentKey(e.key)).map((e) => e.key as AgentKey)))
     .sort((a, b) => Number(b.source === "builtin") - Number(a.source === "builtin") || a.name.localeCompare(b.name));
 }
 
@@ -155,7 +155,8 @@ export async function getEnabledSkillIds(workspaceId: number) {
     .innerJoin(agents, eq(agents.id, agentSkillAssignments.agentId))
     .where(and(eq(agents.workspaceId, workspaceId), eq(agentSkillAssignments.enabled, true)));
   const map = new Map<AgentKey, number[]>(AGENT_KEYS.map((key) => [key, []]));
-  for (const row of rows) if (isAgentKey(row.key)) map.get(row.key)!.push(row.skillId);
+  // Only the team's agents: a workspace from before the four-agent team still has the retired security and lead rows.
+  for (const row of rows) if (isTeamAgentKey(row.key)) map.get(row.key)?.push(row.skillId);
   return map;
 }
 

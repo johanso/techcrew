@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 
 import { agentSkillAssignments, agentSkillFiles, agentSkills, agents, db, type AgentRow, type AgentSkillRow, type User, type Workspace } from "@/db";
-import { AGENT_ROLES, isAgentKey, type AgentKey } from "@/lib/agent-config";
+import { AGENT_ROLES, isAgentKey, isTeamAgentKey, type AgentKey } from "@/lib/agent-config";
 import { configAIErrorMessage, getWorkspaceConfigAI, reviewSkillWithAI } from "@/lib/agent-ai";
 import {
   ALWAYS_BODY_MAX_BYTES,
@@ -330,7 +330,8 @@ export async function setSkillAssignments(workspaceId: number, skill: AgentSkill
   ]);
   let changed = 0;
   for (const agent of team) {
-    if (!isAgentKey(agent.key)) continue;
+    // The retired security and lead rows keep their old assignments untouched (history), never changed from here.
+    if (!isTeamAgentKey(agent.key)) continue;
     const want = keys.includes(agent.key);
     const have = current.find((a) => a.agentId === agent.id)?.enabled ?? false;
     if (want !== have) {
