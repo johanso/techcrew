@@ -223,3 +223,11 @@ describe("cleanup", () => {
     expect(existsSync(join(dataDir, "worktrees", "not-a-run"))).toBe(true);
   }, 60_000);
 });
+
+describe("detecting git", () => {
+  it("finds the installed git with the app's own empty global config (never os.devNull, which git for Windows refuses)", async () => {
+    const version = await mod.detectGit();
+    expect(version).toMatch(/^\d+\.\d+/);
+    expect(existsSync(join(dataDir, "repos", "gitconfig"))).toBe(true);
+  }, 30_000);
+});

@@ -138,10 +138,22 @@ let gitVersion: Promise<string | null> | null = null;
 
 /** git's version on this computer, or null when it isn't installed (the development stage then can't run). */
 export function detectGit(): Promise<string | null> {
-  gitVersion ??= runGit({ token: null, author: null, globalConfig: os.devNull }, ["--version"], { cwd: os.tmpdir(), timeoutMs: 15_000 }).then((result) =>
-    result.code === 0 ? result.stdout.trim().replace(/^git version\s+/, "") : null
-  );
+  gitVersion ??= ensureGlobalConfig(globalConfigFile(dataDir()))
+    .then((globalConfig) => runGit({ token: null, author: null, globalConfig }, ["--version"], { cwd: os.tmpdir(), timeoutMs: 15_000 }))
+    .then((result) => (result.code === 0 ? result.stdout.trim().replace(/^git version\s+/, "") : null))
+    .catch(() => null);
   return gitVersion;
+}
+
+/**
+ * Creates the empty file git reads as its global config, and returns its path. Never os.devNull: git for Windows
+ * refuses `\\.\nul` as GIT_CONFIG_GLOBAL ("unable to access"), which made every development stage stop as if git
+ * weren't installed.
+ */
+async function ensureGlobalConfig(file: string) {
+  await mkdir(path.dirname(file), { recursive: true });
+  if (!(await exists(file))) await writeFile(file, "");
+  return file;
 }
 
 // One clone/fetch/worktree change at a time per bare repository: git locks its refs, and two runs of one workspace
@@ -158,8 +170,7 @@ function serialized<T>(key: string, work: () => Promise<T>): Promise<T> {
 
 /** The bare partial clone, created once (atomically: a half-made clone never looks done), then its refs fetched. */
 async function ensureClone(target: GitTarget) {
-  await mkdir(path.dirname(target.globalConfig), { recursive: true });
-  if (!(await exists(target.globalConfig))) await writeFile(target.globalConfig, "");
+  await ensureGlobalConfig(target.globalConfig);
   if (!(await exists(path.join(target.bare, "HEAD")))) {
     await mkdir(path.dirname(target.bare), { recursive: true });
     const temp = `${target.bare}.tmp-${randomBytes(4).toString("hex")}`;
