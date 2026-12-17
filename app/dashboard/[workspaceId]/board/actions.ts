@@ -95,7 +95,7 @@ export async function removeCardAction(workspaceId: number, cardId: string): Pro
 }
 
 /**
- * Run: starts the agent pipeline on a card (Analyst → Developer → Reviewer → Tester → merge). The run row is
+ * Run: starts the agent pipeline on a card (Planner → Builder → Tester → Reviewer → merge). The run row is
  * created first and the job queued with its id; if queuing fails the run is marked failed, so nothing waits forever.
  */
 export async function runCardAction(workspaceId: number, cardId: string): Promise<CardActionResult> {
@@ -109,7 +109,7 @@ export async function runCardAction(workspaceId: number, cardId: string): Promis
 }
 
 /**
- * Answer: replies to the analyst's question on the card's latest run (lib/agent-pipeline answerAnalyst), then runs
+ * Answer: replies to the Planner's question on the card's latest run (lib/agent-pipeline answerAnalyst), then runs
  * the card again. The new run's prompts carry the question and the answer.
  */
 export async function answerCardAction(workspaceId: number, cardId: string, raw: unknown): Promise<CardActionResult> {
@@ -128,7 +128,7 @@ export async function answerCardAction(workspaceId: number, cardId: string, raw:
     console.error("[board] answer failed", error);
     return { ok: false, error: "We couldn't save your answer. Please try again." };
   }
-  // The answer is kept even if the run can't start (paused analyst, missing key …): the next Run picks it up.
+  // The answer is kept even if the run can't start (paused Planner, missing key …): the next Run picks it up.
   return startRun(auth, taskId);
 }
 
@@ -142,7 +142,7 @@ async function startRun(auth: NonNullable<Awaited<ReturnType<typeof authorize>>>
   if (!allowed.ok) return allowed;
   const modelProblem = await pipelineModelProblem(auth.workspace.id);
   if (modelProblem) return { ok: false, error: modelProblem };
-  // Images on the card need an Analyst and a Developer that can see them. Models change only on the AI Team page.
+  // Images on the card need a Planner and a Builder that can see them. Models change only on the AI Team page.
   const current = await getBoardCard(auth.workspace, taskId);
   const visionProblem = current && (await referenceModelProblem(auth.workspace.id, taskId, current.key));
   if (visionProblem) return { ok: false, error: visionProblem, link: { href: `/dashboard/${auth.workspace.id}/ai-team`, label: "Open AI Team" } };

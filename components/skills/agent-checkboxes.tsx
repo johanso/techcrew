@@ -7,7 +7,7 @@ import { agentOf } from "@/components/skills/skill-badges";
 import { AGENT_KEYS, AGENT_ROLES, type AgentKey } from "@/lib/agent-config";
 import { cn } from "@/lib/utils";
 
-/** "Assign to:" the six agents as checkbox cards with their faces; `suggested` ones are tagged. Native checkboxes underneath. */
+/** "Assign to:" the four agents as checkbox cards with their faces; `suggested` ones are tagged. Native checkboxes underneath. */
 export function AgentCheckboxes({
   value,
   onChange,

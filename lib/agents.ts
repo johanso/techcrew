@@ -30,6 +30,7 @@ import {
   MAX_TURNS_MIN,
   STAGE_META,
   isAgentStage,
+  isDifficulty,
   isRunStage,
   parseMergeMode,
   workingAgents,
@@ -541,10 +542,9 @@ async function getLiveRuns(workspace: Pick<Workspace, "id" | "name">, rows: Agen
       branch: run.branch,
       pullRequest: pr ?? null,
       brief: run.brief ?? null,
-      review: run.review ?? null,
-      securityReport: run.securityReport ?? null,
-      approval: run.approval ?? null,
+      difficulty: isDifficulty(run.difficulty) ? run.difficulty : null,
       testReport: run.testReport ?? null,
+      reviewerReport: run.reviewerReport ?? null,
       stages,
     };
   });

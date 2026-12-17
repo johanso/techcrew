@@ -42,7 +42,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AGENT_ROLES, formatMicros } from "@/lib/agent-config";
-import { STAGE_META, TOOL_LABEL, isActiveRun } from "@/lib/agent-run-config";
+import { LOGGED_STAGE_META, TOOL_LABEL, isActiveRun } from "@/lib/agent-run-config";
 import type { RunLog, RunLogStage, RunLogStep } from "@/lib/agent-runs";
 
 type RunLogEnd = NonNullable<RunLogStage["end"]>;
@@ -162,7 +162,7 @@ function StageBlock({ stage, live, runId, onRemember }: { stage: RunLogStage; li
         <AgentPortrait agent={role} size="sm" working={live} alt={role.name} />
         <div className="flex min-w-0 flex-1 flex-col">
           <p className="truncate text-sm font-bold">
-            {STAGE_META[stage.stage].label}
+            {LOGGED_STAGE_META[stage.stage].label}
             {stage.round > 0 && <span className="font-medium text-muted-foreground"> · rework {stage.round}</span>}
           </p>
           <p className="truncate text-xs text-muted-foreground">
@@ -184,7 +184,7 @@ function StageBlock({ stage, live, runId, onRemember }: { stage: RunLogStage; li
           <p className="line-clamp-4 min-w-0 flex-1 wrap-anywhere">{stage.end.summary}</p>
           {stage.end.summary && (
             <RememberButton
-              label={`how ${STAGE_META[stage.stage].label.toLowerCase()} ended`}
+              label={`how ${LOGGED_STAGE_META[stage.stage].label.toLowerCase()} ended`}
               onClick={() => stage.end && onRemember({ stepId: stage.end.id, text: stepRememberText({ tool: "result", target: null, summary: stage.end.summary }) })}
               className="-my-1 -mr-1.5"
             />
@@ -303,7 +303,7 @@ export function RunLogSheet({
   memoryOff: boolean;
   card: BoardCard | null;
   onOpenChange: (open: boolean) => void;
-  /** Opens the answer dialog for a card whose analyst waits on a question. */
+  /** Opens the answer dialog for a card whose Planner waits on a question. */
   onAnswer: (card: BoardCard) => void;
 }) {
   const [log, setLog] = useState<{ cardId: string; data: RunLog | null } | null>(null);
@@ -356,7 +356,7 @@ export function RunLogSheet({
         {card?.run?.status === "needs_info" && (
           <Button variant="outline" className="mx-5 mt-2.5 h-9 self-start" onClick={() => onAnswer(card)}>
             <MessageCircleReplyIcon />
-            Answer the analyst
+            Answer the Planner
           </Button>
         )}
 
@@ -397,7 +397,7 @@ export function RunLogSheet({
               <p className="text-sm font-semibold">{data && isActiveRun(data.run.status) ? "Getting started…" : "Nothing logged for this run"}</p>
               <p className="max-w-64 text-xs text-muted-foreground">
                 {data && isActiveRun(data.run.status)
-                  ? "The analyst's first steps show up here in a few seconds."
+                  ? "The Planner's first steps show up here in a few seconds."
                   : "Runs from before the agent log, or ones that stopped before any agent worked, have no steps."}
               </p>
             </div>
@@ -411,11 +411,11 @@ export function RunLogSheet({
                     runId={data.run.id}
                     // Everything in the log is an agent's words, so saved unchanged it stays untrusted.
                     onRemember={(entry) => card && setRememberTarget({ cardId: card.id, cardKey: card.key, ...entry, someoneElses: true })}
-                    // Two blocks can be live at once: Reviewer and Security work the review phase in parallel.
+                    // The block of the stage working now (older runs could have two: Reviewer and Security in parallel).
                     live={
                       isActiveRun(data.run.status) &&
                       !stage.end &&
-                      data.run.stage === STAGE_META[stage.stage].phase &&
+                      data.run.stage === LOGGED_STAGE_META[stage.stage].phase &&
                       data.run.reworkRounds === stage.round
                     }
                   />

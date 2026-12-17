@@ -113,7 +113,7 @@ async function checkName(workspaceId: number, name: string, replaceId: number | 
 /**
  * Reads, validates and scans an upload without installing anything. Rules first (free); a critical finding blocks
  * before any model call. Then, with a provider key, one AI call reviews it and proposes type, load and roles; its
- * cost is logged on the Security agent (it's a security review), since no agent owns the skill yet.
+ * cost is logged on the Reviewer (it reviews security now), since no agent owns the skill yet.
  */
 export async function inspectSkillUpload(input: { workspace: Workspace; fileName: string; bytes: Buffer; replaceId: number | null }): Promise<InspectResult> {
   const read = readSkillPackage(input.fileName, input.bytes);
@@ -180,11 +180,11 @@ export async function inspectSkillUpload(input: { workspace: Workspace; fileName
 
 async function logReviewCost(workspaceId: number, name: string, findings: number, costMicros: number) {
   await ensureDefaultAgents(workspaceId);
-  const security = await getAgentRow(workspaceId, "security");
-  if (!security) return;
+  const reviewer = await getAgentRow(workspaceId, "reviewer");
+  if (!reviewer) return;
   await logAgentActivity({
     workspaceId,
-    agentId: security.id,
+    agentId: reviewer.id,
     kind: "scan",
     title: `Reviewed skill upload: ${name}`,
     detail: findings ? `${findings} AI finding${findings === 1 ? "" : "s"} before install.` : "No AI findings before install.",

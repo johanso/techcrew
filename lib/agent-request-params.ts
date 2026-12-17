@@ -56,17 +56,15 @@ export function modelKnobs(id: string, model: Pick<CatalogModel, "parameters" | 
 }
 
 /**
- * Effort per stage where it differs from the model's usual setting (null: leave it). The Lead weighs two reports and a
- * measured diff into one decision: low effort means fewer, more consolidated calls, and the risk floor and the reviews
- * guard the outcome. The stages that read and write code keep their effort: quality there is what the card pays for.
+ * Effort per stage where it differs from the model's usual setting (null: leave it). Every stage of the four-agent
+ * team reads or judges code, so none is lowered today: quality there is what the card pays for (the Planner saves by
+ * running on the fast tier instead, lib/team-models.ts). The table stays so a stage can be tuned without new plumbing.
  */
 export const STAGE_EFFORT: Record<AgentStage, Effort | null> = {
   analysis: null,
   development: null,
-  review: null,
-  security: null,
-  approval: "low",
   testing: null,
+  review: null,
 };
 
 /** The effort to request for this stage on this model, or null to send none (the stage keeps the default, or the model doesn't take it). */

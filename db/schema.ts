@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigint, boolean, date, index, integer, jsonb, pgTable, serial, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 
 import type { AgentModelId, AgentProvider } from "@/lib/agent-config";
-import type { AnalystBrief, LeadDecision, ReviewReport, RunFailure, SecurityReport, TestReport } from "@/lib/agent-run-config";
+import type { AnalystBrief, LeadDecision, ReviewReport, ReviewerReport, ReworkCause, RunFailure, SecurityPass, SecurityReport, TestReport } from "@/lib/agent-run-config";
 import type { SkillScan } from "@/lib/agent-skills-config";
 import type { RunWaiting } from "@/lib/cli-agents-config";
 import type { CiResult } from "@/lib/ci-gate";
@@ -70,9 +70,9 @@ export const workspaces = pgTable(
     githubRepoPrivate: boolean("github_repo_private").notNull(),
     // Last successful issue sync (lib/github-issues.ts). Used as GitHub's `since` for incremental syncs.
     githubIssuesSyncedAt: timestamp("github_issues_synced_at"),
-    // Agent automation (Settings → Agents). Pickup: the analyst takes the next Todo card on its own instead of
+    // Agent automation (Settings → Agents). Pickup: the Planner takes the next Todo card on its own instead of
     // waiting for Run. Merge mode ("manual" | "auto_low_risk" | "auto", MERGE_MODES): whether approved, tested
-    // agent pull requests merge on their own (always, or only when the Lead rated them low risk).
+    // agent pull requests merge on their own (always, or only when the Reviewer rated them low risk).
     agentAutoPickup: boolean("agent_auto_pickup").default(false).notNull(),
     agentMergeMode: text("agent_merge_mode").default("manual").notNull(),
     // Spending limits (Settings → Spending limits, lib/spend-caps.ts): a card's run stops at the run cap; a workspace stops
@@ -195,7 +195,8 @@ export const agents = pgTable(
     workspaceId: integer("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    // Role key ("analyst", "developer", "reviewer", "security", "lead", "tester"); also what tasks.assignee_agent_id stores.
+    // Role key: the team's "analyst" (Planner), "developer" (Builder), "tester", "reviewer", or a retired "security" /
+    // "lead" row kept for history; also what tasks.assignee_agent_id stores.
     key: text("key").notNull(),
     description: text("description").notNull(),
     instructions: text("instructions").notNull(),
@@ -468,13 +469,28 @@ export const agentRuns = pgTable(
     stage: text("stage"),
     // Working branch in the workspace repository, created by the developer stage.
     branch: text("branch"),
+    // The Planner's result (the column predates the Planner).
     brief: jsonb("brief").$type<AnalystBrief>(),
+    // The Planner's difficulty rating ("easy" | "medium" | "hard"), copied from the brief: Metrics groups by it.
+    difficulty: text("difficulty"),
+    // The model and tier the Builder ran on (from the difficulty; the owner's plan keeps the configured model).
+    builderModel: text("builder_model"),
+    builderTier: text("builder_tier"),
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration. (The six-agent
+    // Reviewer's verdict; the Reviewer's report is `reviewer_report`.)
     review: jsonb("review").$type<ReviewReport>(),
-    // Security's report, from the same round as `review` (they run in parallel).
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration. (The Security agent's report.)
     securityReport: jsonb("security_report").$type<SecurityReport>(),
-    // The Lead's decision after both reviews, with the final risk (raised to the deterministic floor).
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration. (The Lead's decision.)
     approval: jsonb("approval").$type<LeadDecision>(),
+    // The Reviewer's report of the latest round: findings, security, the decision and the final risk.
+    reviewerReport: jsonb("reviewer_report").$type<ReviewerReport>(),
+    // The security-only pass before the review of a sensitive or hard change, latest round; null when none was due.
+    securityPass: jsonb("security_pass").$type<SecurityPass>(),
+    // The Tester's report of the latest round.
     testReport: jsonb("test_report").$type<TestReport>(),
+    // What sent each round back to the Builder, by round ("ci" | "tests" | "review"); null before the first rework.
+    reworkCauses: jsonb("rework_causes").$type<ReworkCause[]>(),
     // CI on the pull request after each development round (the CI gate before review), oldest first.
     ci: jsonb("ci").$type<CiResult[]>(),
     // The run's live preview on the sandbox host (Settings → Sandbox → Previews), started after the CI gate.
@@ -482,13 +498,13 @@ export const agentRuns = pgTable(
     // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration. (The API merge's open
     // merge; merges now happen in the Developer's local git worktree.)
     pendingMerge: jsonb("pending_merge").$type<unknown>(),
-    // Development rounds after the first one (the Lead or the tests sent the work back).
+    // Development rounds after the first one (CI, the Tester or the Reviewer sent the work back).
     reworkRounds: integer("rework_rounds").notNull().default(0),
     // Why the run stopped (failed / needs info / merge blocked), in words for the user.
     error: text("error"),
     // The same, as data, for stops the UI can act on (e.g. out of credit → switch provider and retry).
     failure: jsonb("failure").$type<RunFailure>(),
-    // The owner's answer to the analyst's question (needs info); later runs of the card get it in their task.
+    // The owner's answer to the Planner's question (needs info); later runs of the card get it in their task.
     answer: text("answer"),
     // Model spend of the whole run in micro-dollars (per-agent spend is in agent_activity).
     costMicros: integer("cost_micros").notNull().default(0),
@@ -547,7 +563,7 @@ export const agentRunSteps = pgTable(
     runId: integer("run_id")
       .notNull()
       .references(() => agentRuns.id, { onDelete: "cascade" }),
-    // Agent stage (AGENT_STAGES): "review" and "security" run in parallel in the same round.
+    // Agent stage (AGENT_STAGES; older runs may hold the retired "security" and "approval", see RETIRED_STAGES).
     stage: text("stage").notNull(),
     // Rework round (0 = first pass).
     round: integer("round").notNull(),
@@ -590,9 +606,9 @@ export const pullRequests = pgTable(
     baseBranch: text("base_branch").notNull(),
     // "open" | "merged" | "closed".
     state: text("state").notNull(),
-    // The Lead's decision: "pending" | "approved" | "changes_requested".
+    // The Reviewer's decision: "pending" | "approved" | "changes_requested".
     reviewStatus: text("review_status").notNull().default("pending"),
-    // The Lead's final risk rating: "low" | "medium" | "high"; null until approval.
+    // The final risk rating (the Reviewer's, raised to the floor): "low" | "medium" | "high"; null until reviewed.
     risk: text("risk"),
     // "pending" | "passed" | "failed".
     testStatus: text("test_status").notNull().default("pending"),

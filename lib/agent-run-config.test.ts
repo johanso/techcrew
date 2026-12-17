@@ -5,20 +5,28 @@ import {
   AGENT_STAGE,
   AGENT_STAGES,
   ANSWER_MAX,
+  LOGGED_STAGE_META,
   MERGE_MODES,
   PHASE_META,
   RISK_LEVELS,
   RUN_STAGES,
   STAGE_META,
   applyRiskFloor,
+  finalTestReport,
+  isAgentStage,
+  isLoggedStage,
+  isRunStage,
   mergeDecision,
   parseAnswer,
   parseMergeMode,
+  reviewDecision,
   riskFloor,
+  securityPassReasons,
   workingAgents,
-  type LeadDecision,
-  type SecurityFinding,
-  type SecurityReport,
+  type DiffScanFinding,
+  type ReviewFinding,
+  type SecurityPass,
+  type TestReport,
 } from "@/lib/agent-run-config";
 
 describe("parseAnswer", () => {
@@ -39,107 +47,166 @@ describe("parseAnswer", () => {
 });
 
 describe("phases and agent stages", () => {
+  it("runs Planner → Builder → Tester → Reviewer → merge, one agent per phase", () => {
+    expect(RUN_STAGES).toEqual(["analysis", "development", "testing", "review", "merge"]);
+    expect(AGENT_STAGES).toEqual(["analysis", "development", "testing", "review"]);
+    expect(RUN_STAGES.map((phase) => PHASE_META[phase].agents)).toEqual([["analyst"], ["developer"], ["tester"], ["reviewer"], []]);
+  });
+
   it("gives every agent exactly one stage, in a phase that lists it", () => {
     for (const agent of AGENT_KEYS) {
       const stages = AGENT_STAGES.filter((stage) => STAGE_META[stage].agent === agent);
       expect(stages, agent).toEqual([AGENT_STAGE[agent]]);
-      expect(PHASE_META[STAGE_META[AGENT_STAGE[agent]].phase].agents).toContain(agent);
+      expect(PHASE_META[STAGE_META[AGENT_STAGE[agent]].phase].agents).toEqual([agent]);
     }
   });
 
-  it("lists every phase agent's stage under that phase", () => {
-    for (const phase of RUN_STAGES) {
-      for (const agent of PHASE_META[phase].agents) expect(STAGE_META[AGENT_STAGE[agent]].phase).toBe(phase);
-    }
+  it("puts the card in Planning, In Development, Testing, then In Review until the merge", () => {
+    expect(RUN_STAGES.map((phase) => PHASE_META[phase].column)).toEqual(["analysis", "in_development", "testing", "in_review", "in_review"]);
+    expect(PHASE_META.analysis.label).toBe("Planning");
   });
 
-  it("runs Reviewer and Security in parallel, the Lead alone, and merges without an agent", () => {
-    expect(PHASE_META.review.agents).toEqual(["reviewer", "security"]);
-    expect(PHASE_META.approval.agents).toEqual(["lead"]);
-    expect(PHASE_META.merge.agents).toEqual([]);
-    // The board keeps six columns: approval holds the card in In Review.
-    expect(PHASE_META.approval.column).toBe("in_review");
+  it("reads the retired stages of older runs by name, without running them", () => {
+    expect(isAgentStage("security")).toBe(false);
+    expect(isAgentStage("approval")).toBe(false);
+    expect(isRunStage("approval")).toBe(false);
+    expect(isLoggedStage("security") && isLoggedStage("approval") && isLoggedStage("review")).toBe(true);
+    expect(isLoggedStage("lead")).toBe(false);
+    expect(LOGGED_STAGE_META.security).toMatchObject({ agent: "security", phase: null, label: "Security review" });
+    expect(LOGGED_STAGE_META.approval).toMatchObject({ agent: "lead", phase: null });
   });
 });
 
 describe("workingAgents", () => {
-  it("has both reviewers working until each stage ends", () => {
-    expect(workingAgents("review", [])).toEqual(["reviewer", "security"]);
-    expect(workingAgents("review", ["security"])).toEqual(["reviewer"]);
-    expect(workingAgents("review", ["review", "security"])).toEqual([]);
-  });
-
-  it("ignores stages of other phases and has nobody working on a merge", () => {
-    expect(workingAgents("approval", ["review", "security"])).toEqual(["lead"]);
+  it("has the phase's agent working until its stage ends, nobody on a merge", () => {
+    expect(workingAgents("testing", [])).toEqual(["tester"]);
+    expect(workingAgents("testing", ["testing"])).toEqual([]);
+    expect(workingAgents("review", ["testing"])).toEqual(["reviewer"]);
     expect(workingAgents("merge", [])).toEqual([]);
   });
 });
 
-const finding = (severity: SecurityFinding["severity"]): SecurityFinding => ({ severity, category: "injection", path: "src/a.ts", detail: "…" });
-const report = (...severities: SecurityFinding["severity"][]): SecurityReport => ({
-  verdict: severities.length ? "issues" : "pass",
-  summary: "",
-  findings: severities.map(finding),
-});
+const scan = (severity: DiffScanFinding["severity"]): DiffScanFinding => ({ rule: "x", severity, path: "src/a.ts", line: 3, title: "…" });
+const pass = (overrides: Partial<SecurityPass> = {}): SecurityPass => ({ round: 0, ran: true, reasons: ["r"], summary: "", findings: [], ...overrides });
 
 describe("riskFloor", () => {
-  it("raises to medium when a review never finished (an agent ran out of turns)", () => {
-    const missing = { verdict: "issues" as const, summary: "", findings: [], incomplete: true };
-    expect(riskFloor(missing, null)).toEqual({ risk: "medium", reasons: ["The security review didn't finish."] });
-    expect(riskFloor(null, null, { verdict: "request_changes", summary: "", findings: [], incomplete: true }).risk).toBe("medium");
-    expect(riskFloor(null, null, { verdict: "approve", summary: "", findings: [] }).risk).toBe("low");
+  it("is low for a small change with nothing found", () => {
+    expect(riskFloor({ paths: ["src/footer.css"], changedLines: 4 })).toEqual({ risk: "low", reasons: [] });
+    expect(riskFloor(null, [], pass())).toEqual({ risk: "low", reasons: [] });
   });
 
-  it("is low for a small change with a clean security report", () => {
-    expect(riskFloor(report(), { paths: ["src/footer.css"], changedLines: 4 })).toEqual({ risk: "low", reasons: [] });
-    expect(riskFloor(report("low"), null).risk).toBe("low");
+  it("follows the diff scan's worst finding", () => {
+    expect(riskFloor(null, [scan("medium")]).risk).toBe("medium");
+    expect(riskFloor(null, [scan("medium"), scan("high")]).risk).toBe("high");
   });
 
-  it("follows Security's worst finding", () => {
-    expect(riskFloor(report("low", "medium"), null).risk).toBe("medium");
-    expect(riskFloor(report("high"), null).risk).toBe("high");
-    expect(riskFloor(report("critical", "medium"), null).risk).toBe("high");
+  it("raises to high for a security pass finding, and to medium when the pass couldn't run", () => {
+    const finding = { severity: "high" as const, file: "a.ts", line: 1, issue: "i", fix: "f" };
+    expect(riskFloor(null, [], pass({ findings: [finding] })).risk).toBe("high");
+    expect(riskFloor(null, [], pass({ ran: false })).risk).toBe("medium");
   });
 
   it("raises sensitive paths to medium", () => {
     for (const path of ["package.json", "web/package-lock.json", "drizzle/0005_x.sql", "lib/auth.ts", "app/(auth)/sign-in/page.tsx", ".github/workflows/ci.yml", "Dockerfile", "infra/main.tf"]) {
-      expect(riskFloor(null, { paths: [path], changedLines: 3 }).risk, path).toBe("medium");
+      expect(riskFloor({ paths: [path], changedLines: 3 }).risk, path).toBe("medium");
     }
-    expect(riskFloor(null, { paths: ["lib/session-cache.ts"], changedLines: 3 }).risk).toBe("medium");
-    expect(riskFloor(null, { paths: ["README.md", "src/footer.css", "src/author-card.css", "docs/tokenizer-notes.md"], changedLines: 3 }).risk).toBe("low");
+    expect(riskFloor({ paths: ["lib/session-cache.ts"], changedLines: 3 }).risk).toBe("medium");
+    expect(riskFloor({ paths: ["README.md", "src/footer.css", "src/author-card.css", "docs/tokenizer-notes.md"], changedLines: 3 }).risk).toBe("low");
   });
 
   it("raises large changes to medium", () => {
-    expect(riskFloor(null, { paths: ["a.ts"], changedLines: 401 }).risk).toBe("medium");
-    expect(riskFloor(null, { paths: Array.from({ length: 11 }, (_, i) => `src/${i}.ts`), changedLines: 22 }).risk).toBe("medium");
+    expect(riskFloor({ paths: ["a.ts"], changedLines: 401 }).risk).toBe("medium");
+    expect(riskFloor({ paths: Array.from({ length: 11 }, (_, i) => `src/${i}.ts`), changedLines: 22 }).risk).toBe("medium");
   });
 
   it("never lowers a high floor for paths, and keeps every reason once", () => {
-    const floor = riskFloor(report("high"), { paths: ["package.json", "yarn.lock"], changedLines: 3 });
+    const floor = riskFloor({ paths: ["package.json", "yarn.lock"], changedLines: 3 }, [scan("high"), scan("high")]);
     expect(floor.risk).toBe("high");
     expect(floor.reasons).toHaveLength(2);
   });
 });
 
-describe("applyRiskFloor", () => {
-  const decision = (risk: LeadDecision["risk"]): LeadDecision => ({
-    decision: "approve",
-    risk,
-    riskReasons: ["Lead's reason."],
-    summary: "",
-    requiredChanges: [],
+describe("securityPassReasons", () => {
+  it("runs the pass for sensitive paths or a hard card only", () => {
+    expect(securityPassReasons(["src/footer.css"], "medium")).toEqual([]);
+    expect(securityPassReasons(["src/footer.css"], null)).toEqual([]);
+    expect(securityPassReasons(["lib/auth.ts"], "easy")).toEqual(["Touches authentication or permissions."]);
+    expect(securityPassReasons(["src/footer.css"], "hard")).toEqual(["The Planner rated the card hard."]);
   });
+});
 
-  it("raises the Lead's rating to the floor, floor's reasons first", () => {
-    expect(applyRiskFloor(decision("low"), { risk: "medium", reasons: ["Changes dependencies."] })).toMatchObject({
+describe("applyRiskFloor", () => {
+  const rated = (risk: (typeof RISK_LEVELS)[number]) => ({ risk, riskReasons: ["Reviewer's reason."] });
+
+  it("raises the Reviewer's rating to the floor, floor's reasons first", () => {
+    expect(applyRiskFloor(rated("low"), { risk: "medium", reasons: ["Changes dependencies."] })).toMatchObject({
       risk: "medium",
-      riskReasons: ["Changes dependencies.", "Lead's reason."],
+      riskReasons: ["Changes dependencies.", "Reviewer's reason."],
     });
   });
 
-  it("keeps a higher rating from the Lead", () => {
-    expect(applyRiskFloor(decision("high"), { risk: "medium", reasons: [] }).risk).toBe("high");
-    expect(applyRiskFloor(decision("medium"), { risk: "low", reasons: [] })).toMatchObject({ risk: "medium", riskReasons: ["Lead's reason."] });
+  it("keeps a higher rating from the Reviewer", () => {
+    expect(applyRiskFloor(rated("high"), { risk: "medium", reasons: [] }).risk).toBe("high");
+    expect(applyRiskFloor(rated("medium"), { risk: "low", reasons: [] })).toMatchObject({ risk: "medium", riskReasons: ["Reviewer's reason."] });
+  });
+});
+
+const finding = (id: string, severity: ReviewFinding["severity"]): ReviewFinding => ({
+  id,
+  category: "correctness",
+  severity,
+  file: "src/a.ts",
+  line: 12,
+  evidence: "Returns early.",
+  fix: "Handle the empty list.",
+});
+
+describe("reviewDecision", () => {
+  it("approves with only should and nit findings, whatever the model's verdict", () => {
+    expect(reviewDecision({ findings: [finding("R1", "should"), finding("R2", "nit")], priorFindings: [] })).toEqual({ verdict: "approve", blockers: [] });
+    expect(reviewDecision({ findings: [], priorFindings: [{ id: "R1", status: "fixed", evidence: "" }, { id: "R2", status: "no_longer_applies", evidence: "" }] }).verdict).toBe(
+      "approve"
+    );
+  });
+
+  it("sends the work back for a blocker", () => {
+    const out = reviewDecision({ findings: [finding("R1", "blocker"), finding("R2", "nit")], priorFindings: [] });
+    expect(out.verdict).toBe("request_changes");
+    expect(out.blockers.map((b) => b.id)).toEqual(["R1"]);
+  });
+
+  it("treats an earlier finding that is still not fixed as a blocker under its id", () => {
+    const out = reviewDecision({ findings: [], priorFindings: [{ id: "R3", status: "not_fixed", evidence: "src/a.ts:12 still returns early." }] });
+    expect(out).toMatchObject({ verdict: "request_changes", blockers: [{ id: "R3", detail: expect.stringContaining("still returns early") }] });
+  });
+});
+
+describe("finalTestReport", () => {
+  const report = (overrides: Partial<TestReport> = {}): TestReport => ({
+    verdict: "pass",
+    summary: "",
+    checks: [],
+    criteria: [],
+    verify: [{ label: "Tests", passed: true, detail: "ok" }],
+    gaps: [],
+    ...overrides,
+  });
+
+  it("passes a clean report", () => {
+    expect(finalTestReport(report(), ["Tests"]).verdict).toBe("pass");
+  });
+
+  it("fails on a failed verify command, a failed check or a high gap, whatever the Tester said", () => {
+    expect(finalTestReport(report({ verify: [{ label: "Tests", passed: false, detail: "1 failed" }] }), ["Tests"]).verdict).toBe("fail");
+    expect(finalTestReport(report({ checks: [{ name: "CI", passed: false, detail: "" }] }), []).verdict).toBe("fail");
+    expect(finalTestReport(report({ gaps: [{ severity: "high", detail: "Nothing tests the empty list." }] }), []).verdict).toBe("fail");
+    expect(finalTestReport(report({ gaps: [{ severity: "medium", detail: "" }] }), []).verdict).toBe("pass");
+  });
+
+  it("fails a verify command the Tester didn't report, matching labels case-insensitively", () => {
+    const out = finalTestReport(report(), ["tests", "Lint"]);
+    expect(out.verdict).toBe("fail");
+    expect(out.checks).toEqual([expect.objectContaining({ name: "Verify: Lint", passed: false })]);
   });
 });
 

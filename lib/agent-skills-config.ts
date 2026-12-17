@@ -64,7 +64,7 @@ export const SKILL_TEXT_EXTENSIONS = [".md", ".txt"] as const;
  *   metadata:
  *     techteam-type: practice            # technical | practice
  *     techteam-load: always              # always | on_demand
- *     techteam-roles: tester, reviewer   # agents it fits (analyst, developer, reviewer, security, lead, tester)
+ *     techteam-roles: tester, reviewer   # agents it fits (analyst = Planner, developer = Builder, tester, reviewer)
  * (`techteam-requires`, the permissions a skill assumed, is ignored since agents have no permissions.)
  */
 export const SKILL_METADATA_KEYS = {

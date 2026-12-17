@@ -22,7 +22,7 @@ describe("skillMetadata", () => {
 describe("default assignment", () => {
   it("enables a built-in only for the roles its source lists", () => {
     const mwg = sources.skills.find((s) => s.slug === "modern-web-guidance")!;
-    expect(AGENT_KEYS.filter((key) => defaultAssignment(mwg.roles, key))).toEqual(["developer", "reviewer", "security"]);
+    expect(AGENT_KEYS.filter((key) => defaultAssignment(mwg.roles, key))).toEqual(["developer", "reviewer"]);
     const ext = sources.skills.find((s) => s.slug === "chrome-extensions")!;
     expect(AGENT_KEYS.filter((key) => defaultAssignment(ext.roles, key))).toEqual([]);
   });

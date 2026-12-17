@@ -37,13 +37,19 @@ export function runStatusMeta(run: BoardCardRun): { label: string; icon: LucideI
       if (run.ci === "waiting" && run.stage === "development") {
         return { label: pr ? `Waiting for CI on ${pr}…` : "Waiting for CI…", icon: LoaderCircleIcon, tone: "text-action", spin: true };
       }
-      return { label: `${run.stage ? PHASE_META[run.stage].verb : "Working"}…`, icon: LoaderCircleIcon, tone: "text-action", spin: true };
+      // The Planner's rating once it planned the card: it picked the Builder's model.
+      return {
+        label: `${run.stage ? PHASE_META[run.stage].verb : "Working"}…${run.difficulty ? ` · ${run.difficulty}` : ""}`,
+        icon: LoaderCircleIcon,
+        tone: "text-action",
+        spin: true,
+      };
     case "awaiting_merge":
       return { label: pr ? `${pr} ready to merge` : "Ready to merge", icon: GitPullRequestIcon, tone: "text-success" };
     case "completed":
       return { label: pr ? `Merged ${pr}` : "Completed", icon: GitMergeIcon, tone: "text-success" };
     case "needs_info":
-      return { label: "Analyst needs info", icon: MessageCircleQuestionIcon, tone: "text-warning" };
+      return { label: "Planner needs info", icon: MessageCircleQuestionIcon, tone: "text-warning" };
     case "cancelled":
       return { label: "Stopped", icon: CircleStopIcon, tone: "text-muted-foreground" };
     case "failed":

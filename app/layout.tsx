@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     default: APP_NAME,
     template: `%s · ${APP_NAME}`,
   },
-  description: "An AI team (analyst, developer, reviewer, tester) that works your GitHub issues into reviewed, tested pull requests.",
+  description: "An AI team (planner, builder, tester, reviewer) that works your GitHub issues into reviewed, tested pull requests.",
 };
 
 export default function RootLayout({

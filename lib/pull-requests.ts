@@ -336,13 +336,13 @@ export type PullRequestView = {
   headBranch: string;
   baseBranch: string;
   state: "open" | "merged" | "closed";
-  /** The Lead's decision. */
+  /** The Reviewer's decision. */
   reviewStatus: "pending" | "approved" | "changes_requested";
-  /** The Lead's final risk rating; null until approval. */
+  /** The final risk rating (the Reviewer's, raised to the floor); null until reviewed. */
   risk: RiskLevel | null;
   testStatus: "pending" | "passed" | "failed";
   mergeError: string | null;
-  /** Merge is offered once the Lead approved and tests passed. */
+  /** Merge is offered once the tests passed and the Reviewer approved. */
   canMerge: boolean;
   /** Closed without merging and the owner hasn't said why (or dismissed the question). Never while memory is off. */
   askWhyRejected: boolean;

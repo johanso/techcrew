@@ -45,11 +45,11 @@ describe("toolsFor", () => {
   it("gives each stage what its role had by default", () => {
     expect(names("analysis")).toEqual(READ);
     expect(names("development")).toEqual([...READ, ...WRITE]);
-    for (const stage of ["review", "security", "approval", "testing"] as const) expect(names(stage), stage).toEqual([...READ, ...JUDGE]);
+    for (const stage of ["testing", "review"] as const) expect(names(stage), stage).toEqual([...READ, ...JUDGE]);
   });
 
   it("never gives a stage that judges the work a write tool", () => {
-    for (const stage of ["analysis", "review", "security", "approval", "testing"] as const) {
+    for (const stage of ["analysis", "testing", "review"] as const) {
       for (const tool of WRITE) expect(names(stage), stage).not.toContain(tool);
     }
   });
@@ -82,7 +82,7 @@ describe("browse_preview", () => {
   });
 
   it("isn't offered in any other stage", () => {
-    for (const stage of ["analysis", "development", "review", "security", "approval"] as const) expect(has(stage)).toBe(false);
+    for (const stage of ["analysis", "development", "review"] as const) expect(has(stage)).toBe(false);
   });
 
   it("has a strict schema every provider accepts", () => {
@@ -120,7 +120,7 @@ describe("sandbox tools", () => {
 
   it("need the sandbox and a stage that runs code", () => {
     expect(names("development", null)).not.toContain("run_command");
-    for (const stage of ["analysis", "review", "security", "approval"] as const) expect(names(stage)).not.toContain("run_command");
+    for (const stage of ["analysis", "review"] as const) expect(names(stage)).not.toContain("run_command");
   });
 
   it("add_dependency goes only to the developer on its branch, while the sandbox is on", () => {
@@ -128,7 +128,7 @@ describe("sandbox tools", () => {
     expect(names("development", null)).not.toContain("add_dependency");
     expect(toolsFor({ stage: "development", branch: null, sandbox, git }).map((t) => t.name)).not.toContain("add_dependency");
     expect(toolsFor({ stage: "development", branch: "b", sandbox, git: null }).map((t) => t.name)).not.toContain("add_dependency");
-    for (const stage of ["analysis", "review", "security", "approval", "testing"] as const) expect(names(stage), stage).not.toContain("add_dependency");
+    for (const stage of ["analysis", "testing", "review"] as const) expect(names(stage), stage).not.toContain("add_dependency");
   });
 
   it("dependenciesAllowed follows the same rule (manifest writes and merges)", () => {
@@ -160,7 +160,7 @@ describe("sandbox tools", () => {
 
 describe("skill tools", () => {
   it("are offered in every stage only when the agent has skills", () => {
-    for (const stage of ["analysis", "development", "review", "security", "approval", "testing"] as const) {
+    for (const stage of ["analysis", "development", "testing", "review"] as const) {
       expect(toolsFor({ stage, branch: null, skills: [{}] }).map((t) => t.name), stage).toEqual(
         expect.arrayContaining(["search_skill", "read_skill"])
       );
@@ -183,7 +183,7 @@ describe("reference tools", () => {
   const references = { items: [{ id: 7 } as never], vision: true };
 
   it("are offered in every stage only when the card has references", () => {
-    for (const stage of ["analysis", "development", "review", "security", "approval", "testing"] as const) {
+    for (const stage of ["analysis", "development", "testing", "review"] as const) {
       expect(toolsFor({ stage, branch: null, references }).map((t) => t.name), stage).toEqual(
         expect.arrayContaining(["list_references", "read_reference"])
       );
@@ -206,7 +206,7 @@ describe("merge tools", () => {
   it("go to the developer once the branch exists", () => {
     expect(names("development")).toEqual(expect.arrayContaining(MERGE));
     expect(names("development", null)).not.toContain("merge_default_branch");
-    for (const stage of ["analysis", "review", "security", "approval", "testing"] as const) expect(names(stage), stage).not.toContain("merge_default_branch");
+    for (const stage of ["analysis", "testing", "review"] as const) expect(names(stage), stage).not.toContain("merge_default_branch");
   });
 
   it("have strict schemas, and no tool for conflicts: they are files in the working copy", () => {

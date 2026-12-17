@@ -52,15 +52,14 @@ describe("outOfTurnsOutcome", () => {
     expect(outOfTurnsOutcome(facts({ headSha: "bbb", previousRoundSha: "aaa" })).kind).toBe("continue");
   });
 
-  it("turns a missing review or security report into a failed check for the Lead", () => {
-    expect(outOfTurnsOutcome(facts({ stage: "review" }))).toMatchObject({ kind: "continue", result: { verdict: "request_changes", findings: [], incomplete: true } });
-    expect(outOfTurnsOutcome(facts({ stage: "security" }))).toMatchObject({ kind: "continue", result: { verdict: "issues", findings: [], incomplete: true } });
-  });
-
-  it("stops the run without the Analyst's, the Lead's or the Tester's decision", () => {
-    for (const stage of ["analysis", "approval", "testing"] as const) {
+  it("stops the run without the Planner's or the Tester's result", () => {
+    for (const stage of ["analysis", "testing"] as const) {
       expect(outOfTurnsOutcome(facts({ stage })).kind, stage).toBe("stop");
     }
+  });
+
+  it("stops on a missing review with a request for the owner, never an approval", () => {
+    expect(outOfTurnsOutcome(facts({ stage: "review" }))).toMatchObject({ kind: "stop", reason: expect.stringContaining("Review it yourself") });
   });
 });
 

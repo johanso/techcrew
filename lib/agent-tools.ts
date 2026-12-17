@@ -33,7 +33,7 @@ import { uploadRunScreenshot } from "@/lib/storage";
 import { resolveWorktreePath } from "@/lib/worktree-paths";
 
 /**
- * The tools an agent can call while it works a stage. The Developer works in the run's local git worktree
+ * The tools an agent can call while it works a stage. The Builder works in the run's local git worktree
  * (lib/git-workspace.ts): list_files, read_file and search_code read it, write_file, replace_in_file and delete_file
  * change its files (no commit: the pipeline commits and pushes once at the end of the round), and merge_default_branch
  * / finish_merge merge the default branch into it with git. Every other stage reads the pushed branch through the
@@ -45,10 +45,10 @@ import { resolveWorktreePath } from "@/lib/worktree-paths";
  * the workspace (lib/memory.ts) every agent gets search_memory and read_memory (read-only, any stage; only the workspace's
  * and its owner's notes, always through visibleNotes). On a card with references
  * every agent gets list_references and read_reference (read-only; images come back as image input). With the workspace's sandbox on,
- * the Developer and the Tester get run_tests, run_build and run_command (lib/sandbox): the Developer's run the worktree as
+ * the Builder and the Tester get run_tests, run_build and run_command (lib/sandbox): the Builder's run the worktree as
  * it is now, the Tester's the branch's pushed commit; with previews on too, browse_preview for the Tester: a headless
  * browser on the run's live preview (lib/sandbox/browser.ts).
- * The sandbox also lets the Developer change dependencies: add_dependency (npm resolves the package in the sandbox, and
+ * The sandbox also lets the Builder change dependencies: add_dependency (npm resolves the package in the sandbox, and
  * package.json and the lockfile are written back into the worktree) and writes to manifests.
  * Every result is a string for the model; recoverable errors are returned as text so the agent can adjust.
  */
@@ -58,12 +58,12 @@ export type ToolContext = {
   token: string;
   repo: string;
   defaultBranch: string;
-  /** The run's working branch (null before the developer creates it). */
+  /** The run's working branch (null before the Builder creates it). */
   branch: string | null;
   stage: AgentStage;
   /**
    * The run's local worktree (development stage, once the branch exists and git is available), else null: the
-   * Developer's file and merge tools work there. `cardKey` names its commits.
+   * Builder's file and merge tools work there. `cardKey` names its commits.
    */
   git: { target: GitTarget; cardKey: string } | null;
   /** Skills switched on for the agent (lib/agent-skills.ts); search_skill and read_skill only reach these. */
@@ -82,6 +82,8 @@ export type ToolContext = {
    * reference tools. read_reference returns an image only when `vision` is true.
    */
   references: { items: AgentReference[]; vision: boolean } | null;
+  /** The workspace's verify command labels the Tester must report (sandbox on); simulated mode reports them. */
+  verifyLabels?: string[];
 };
 
 const OUTPUT_MAX = 24_000;
@@ -92,7 +94,7 @@ const WRITE_BYTES_MAX = 200_000;
 const clip = (text: string, max = OUTPUT_MAX) => (text.length > max ? `${text.slice(0, max)}\n… [truncated ${text.length - max} characters]` : text);
 
 /**
- * Whether the stage may change dependencies (manifests, add_dependency): the Developer on its branch with the sandbox
+ * Whether the stage may change dependencies (manifests, add_dependency): the Builder on its branch with the sandbox
  * on, where npm resolves packages. Without it a manifest edit would leave the lockfile behind.
  */
 export function dependenciesAllowed(ctx: Pick<ToolContext, "stage" | "branch"> & { sandbox?: ToolContext["sandbox"] }) {
@@ -260,7 +262,7 @@ const TOOLS = {
 
 export type ToolName = keyof typeof TOOLS;
 
-// The Developer's reads, on its working copy instead of GitHub.
+// The Builder's reads, on its working copy instead of GitHub.
 const WORKTREE_READS: Partial<Record<ToolName, FunctionTool>> = {
   list_files: fn("list_files", "List file paths in your working copy (new files included, ignored ones left out). Use a prefix to narrow large repos.", {
     path_prefix: { type: "string", description: "Directory or path prefix, e.g. \"src/components/\". Empty string for the whole repository." },
@@ -271,11 +273,11 @@ const WORKTREE_READS: Partial<Record<ToolName, FunctionTool>> = {
 };
 
 // Stages that judge the work on the branch: they read its diff and CI but never write.
-const BRANCH_READERS: AgentStage[] = ["review", "security", "approval", "testing"];
+const BRANCH_READERS: AgentStage[] = ["testing", "review"];
 
 /**
- * Tools for this stage: reading for everyone, writing and merging for the Developer in its working copy, the diff and
- * checks for the stages that judge the branch; then what the environment adds: the sandbox tools (Developer, Tester),
+ * Tools for this stage: reading for everyone, writing and merging for the Builder in its working copy, the diff and
+ * checks for the stages that judge the branch; then what the environment adds: the sandbox tools (Builder, Tester),
  * the browser (Tester, previews on), add_dependency (dependenciesAllowed, in the working copy), skills, notes and
  * references.
  */
@@ -307,7 +309,7 @@ export function toolsFor(
   return names.map((name) => (local ? WORKTREE_READS[name] : undefined) ?? TOOLS[name]);
 }
 
-/** The stage works in the run's local worktree: the Developer once its branch and working copy exist. */
+/** The stage works in the run's local worktree: the Builder once its branch and working copy exist. */
 const onWorktree = (ctx: { stage: AgentStage; branch: string | null; git?: ToolContext["git"] }) => Boolean(ctx.stage === "development" && ctx.branch && ctx.git);
 
 // ── Execution ──────────────────────────────────────────────────────────────────
@@ -430,7 +432,7 @@ async function run(ctx: ToolContext, name: string, args: Record<string, unknown>
       const command = parsed.command;
       if (!command) return "Error: there is no command to run.";
       const common = { runId: ctx.sandbox.runId, install: ctx.sandbox.commands.install, allowScripts: ctx.sandbox.allowScripts, command };
-      // The Developer tests its working copy as it is now, without a commit.
+      // The Builder tests its working copy as it is now, without a commit.
       if (ctx.git) {
         const target = ctx.git.target;
         return sandboxReport(await runRepoCommand({ ...common, source: () => worktreeArchive(target) }));
@@ -573,7 +575,7 @@ async function readLocal(abs: string): Promise<string | null | false> {
   return bytes.subarray(0, 8000).includes(0) ? false : bytes.toString("utf8");
 }
 
-/** A path the Developer may write in its working copy: inside it (lib/worktree-paths.ts) and allowed (lib/repo-paths.ts). */
+/** A path the Builder may write in its working copy: inside it (lib/worktree-paths.ts) and allowed (lib/repo-paths.ts). */
 async function writableFile(ctx: ToolContext, input: unknown): Promise<{ ok: true; path: string; abs: string } | { ok: false; error: string }> {
   if (!ctx.git) return { ok: false, error: "Error: there is no working copy." };
   const file = await resolveWorktreePath(ctx.git.target.worktree, input);

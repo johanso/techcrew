@@ -172,7 +172,7 @@ function SandboxForm({
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-sm font-semibold">Let agents run code in the sandbox</span>
           <span className="text-xs text-muted-foreground">
-            The Developer and the Tester install, test and build each change on a throwaway copy of the branch. Your
+            The Builder and the Tester install, test and build each change on a throwaway copy of the branch. Your
             tests run without network access, and no token or secret ever enters the container.
           </span>
         </span>

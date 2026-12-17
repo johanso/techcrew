@@ -9,13 +9,16 @@ import { catalogLabel } from "@/lib/model-catalog-config";
 import { VISUAL_REFERENCE_KINDS } from "@/lib/reference-config";
 import {
   ACTIVE_RUN_STATUSES,
-  STAGE_META,
+  LOGGED_STAGE_META,
   isAgentStage,
+  isLoggedStage,
+  isDifficulty,
   isRunStage,
   isRunStatus,
   workingAgents,
   type AgentStage,
   type BoardCardRun,
+  type LoggedStage,
   type RunFailure,
   type RunStage,
   type RunStatus,
@@ -117,7 +120,7 @@ function releaseRunResources(runId: number, status: RunStatus) {
   // working folder of its CLI sessions on this computer.
   void removeRunSandbox(runId);
   void removeRunWorkdir(runId);
-  // The Developer's git worktree: its round was pushed, the next run makes its own.
+  // The Builder's git worktree: its round was pushed, the next run makes its own.
   void removeRunWorktree(runId);
   // The preview outlives the run while its pull request waits (awaiting_merge) or stays open after a failure, until
   // it's merged or closed or two hours pass; a stopped or merged run leaves nothing to look at.
@@ -208,6 +211,7 @@ export async function getLatestRuns(workspaceId: number) {
       reworkRounds: agentRuns.reworkRounds,
       preview: agentRuns.preview,
       waiting: agentRuns.waiting,
+      difficulty: agentRuns.difficulty,
       prNumber: pullRequests.number,
       prUrl: pullRequests.url,
     })
@@ -229,6 +233,7 @@ export async function getLatestRuns(workspaceId: number) {
       ci: ciForRound(row.ci, row.reworkRounds)?.state ?? null,
       preview: runningPreviewUrl(row.preview),
       waiting: parseRunWaiting(row.waiting),
+      difficulty: isDifficulty(row.difficulty) ? row.difficulty : null,
     });
   }
   return byTask;
@@ -469,7 +474,8 @@ export async function getStepScreenshotKey(ownerId: number, runId: number, stepI
 }
 
 export type RunLogStage = {
-  stage: AgentStage;
+  /** A current stage, or a retired one (security, approval) in a run from before the restructure. */
+  stage: LoggedStage;
   round: number;
   agent: AgentKey;
   model: AgentModelId | null;
@@ -504,8 +510,8 @@ export type RunLog = {
 const WRITE_TOOLS = new Set(["write_file", "replace_in_file", "delete_file", "resolve_conflict"]);
 
 /**
- * The card's latest run with what each stage did, grouped in the order the stages started (the parallel review and
- * security stages interleave by time, each in its own group). Null if never run.
+ * The card's latest run with what each stage did, grouped in the order the stages started (older runs' parallel review
+ * and security stages interleave by time, each in its own group). Null if never run.
  */
 export async function getTaskRunLog(workspaceId: number, taskId: number): Promise<RunLog | null> {
   const [run] = await db
@@ -525,13 +531,13 @@ export async function getTaskRunLog(workspaceId: number, taskId: number): Promis
   const catalog = await getModelCatalog();
   const stages: RunLogStage[] = [];
   for (const row of rows) {
-    if (!isAgentStage(row.stage)) continue;
+    if (!isLoggedStage(row.stage)) continue;
     let group = stages.find((g) => g.stage === row.stage && g.round === row.round);
     if (!group) {
       group = {
         stage: row.stage,
         round: row.round,
-        agent: STAGE_META[row.stage].agent,
+        agent: LOGGED_STAGE_META[row.stage].agent,
         model: (row.model as AgentModelId | null) ?? null,
         modelLabel: row.model ? catalogLabel(catalog, row.model) : null,
         turns: 0,

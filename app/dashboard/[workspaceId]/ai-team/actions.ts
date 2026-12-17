@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { PROVIDERS, isAgentKey, type AgentKey } from "@/lib/agent-config";
+import { PROVIDERS, isTeamAgentKey, type TeamAgentKey } from "@/lib/agent-config";
 import { configAIErrorMessage, generateAgentConfig, getWorkspaceConfigAI } from "@/lib/agent-ai";
 import { modelOnPlanHere } from "@/lib/agent-pipeline";
 import { getAIKeys, keyStatus } from "@/lib/ai-keys";
@@ -15,13 +15,13 @@ import { getOwnedWorkspace } from "@/lib/workspaces";
 
 type Failure = { ok: false; error: string };
 
-/** Every AI Team action starts here: signed-in user, a workspace they own, a known agent role. */
+/** Every AI Team action starts here: signed-in user, a workspace they own, one of the team's roles (never a retired one). */
 async function authorize(workspaceId: number, key: unknown) {
   const user = await requireUser(`/dashboard/${workspaceId}/ai-team`);
   const workspace = await getOwnedWorkspace(user.id, workspaceId);
-  if (!workspace || !isAgentKey(key)) return null;
+  if (!workspace || !isTeamAgentKey(key)) return null;
   const agent = await getAgentRow(workspace.id, key);
-  return agent ? { user, workspace, agent, key: key as AgentKey } : null;
+  return agent ? { user, workspace, agent, key: key as TeamAgentKey } : null;
 }
 
 // Re-render the page so cards, stats, spend and activity reflect the change; open dialogs keep their local state.

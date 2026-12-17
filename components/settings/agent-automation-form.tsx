@@ -14,7 +14,7 @@ type Mode = "manual" | "auto";
 
 const PICKUP: OptionCard<Mode>[] = [
   { value: "manual", icon: PlayIcon, label: "Manual", description: "Cards start when you press Run on them." },
-  { value: "auto", icon: ZapIcon, label: "Automatic", description: "The Analyst picks the top Todo card every few minutes, one at a time." },
+  { value: "auto", icon: ZapIcon, label: "Automatic", description: "The Planner picks the top Todo card every few minutes, one at a time." },
 ];
 
 const MERGE: OptionCard<MergeMode>[] = [
@@ -23,9 +23,9 @@ const MERGE: OptionCard<MergeMode>[] = [
     value: "auto_low_risk",
     icon: ShieldCheckIcon,
     label: "Automatic when low risk",
-    description: "Merged once tests and CI pass if the Lead rated the change low risk. Medium and high risk wait for you.",
+    description: "Merged once tests and CI pass if the change is rated low risk. Medium and high risk wait for you.",
   },
-  { value: "auto", icon: GitMergeIcon, label: "Automatic", description: "Merged as soon as approval, tests and CI pass, whatever the risk." },
+  { value: "auto", icon: GitMergeIcon, label: "Automatic", description: "Merged as soon as CI, the tests and the review pass, whatever the risk." },
 ];
 
 /** Settings → Agents: task pickup and merge modes. */
@@ -62,7 +62,7 @@ export function AgentAutomationForm({ workspaceId, autoPickup, mergeMode, hasChe
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <GitPullRequestIcon className="mt-0.5 size-3.5 shrink-0" />
         If a merge hits a conflict or a failing build, the Tester files a follow-up card in Todo with the details. Running
-        it continues on the same pull request: the Developer brings the default branch in and fixes it.
+        it continues on the same pull request: the Builder brings the default branch in and fixes it.
       </p>
       <FormMessage message={state.message} />
       <div className="flex items-center justify-end gap-3">

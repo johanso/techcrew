@@ -126,7 +126,7 @@ describe("isolation between workspaces and owners", () => {
 describe("the memory tools", () => {
   const memory = memoryOf(1, 10);
   const ctx = (over: Partial<ToolContext> = {}) => ({ memory, stage: "development", branch: null, ...over }) as unknown as ToolContext;
-  const ALL_STAGES = ["analysis", "development", "review", "security", "approval", "testing"] as const;
+  const ALL_STAGES = ["analysis", "development", "testing", "review"] as const;
 
   it("are offered in every stage when notes exist", () => {
     for (const stage of ALL_STAGES) {

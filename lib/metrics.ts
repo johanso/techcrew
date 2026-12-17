@@ -3,8 +3,8 @@ import "server-only";
 import { and, desc, eq, gte, inArray, like, sql } from "drizzle-orm";
 
 import { agentActivity, agentRunSteps, agentRuns, agents, db, pullRequests, tasks, type Workspace } from "@/db";
-import { AGENT_KEYS, type AgentKey } from "@/lib/agent-config";
-import { isRunStatus, type RunStatus } from "@/lib/agent-run-config";
+import { isAgentKey, type AgentKey } from "@/lib/agent-config";
+import { isDifficulty, isRunStatus, type RunStatus } from "@/lib/agent-run-config";
 import { taskKeyPrefix } from "@/lib/agents";
 import { summarizeRuns, type MetricPeriod, type MetricRun, type RunMetrics } from "@/lib/run-metrics";
 
@@ -44,6 +44,8 @@ export async function getWorkspaceMetrics(workspace: Pick<Workspace, "id" | "nam
       reworkRounds: agentRuns.reworkRounds,
       costMicros: agentRuns.costMicros,
       ci: agentRuns.ci,
+      reworkCauses: agentRuns.reworkCauses,
+      difficulty: agentRuns.difficulty,
       startedAt: agentRuns.startedAt,
       number: tasks.number,
       title: tasks.title,
@@ -57,7 +59,8 @@ export async function getWorkspaceMetrics(workspace: Pick<Workspace, "id" | "nam
     .orderBy(desc(agentRuns.id));
   const runs = rows.flatMap((row) => (isRunStatus(row.status) ? [{ ...row, status: row.status }] : []));
 
-  // Rounds the Lead sent back: its stage results say so in the agent log ("Sent ACM-12 back to the developer").
+  // Older runs (before rework_causes): rounds the retired Lead sent back, from its stage results in the agent log
+  // ("Sent ACM-12 back to the developer").
   const sentBack = runs.length
     ? await db
         .select({ runId: agentRunSteps.runId, round: agentRunSteps.round })
@@ -84,7 +87,9 @@ export async function getWorkspaceMetrics(workspace: Pick<Workspace, "id" | "nam
     reworkRounds: run.reworkRounds,
     costMicros: run.costMicros,
     ci: run.ci,
+    reworkCauses: run.reworkCauses,
     leadSentBack: sentBack.filter((s) => s.runId === run.id).map((s) => s.round),
+    difficulty: isDifficulty(run.difficulty) ? run.difficulty : null,
     onPlan: plannedIds.has(run.id),
   }));
 
@@ -99,10 +104,11 @@ export async function getWorkspaceMetrics(workspace: Pick<Workspace, "id" | "nam
     .where(and(eq(agentActivity.workspaceId, workspace.id), eq(agentActivity.kind, "task_run"), gte(agentActivity.createdAt, since)))
     .groupBy(agents.key);
   const costByAgent = spend
-    .flatMap((row) => ((AGENT_KEYS as readonly string[]).includes(row.key) && row.costMicros > 0 ? [{ agent: row.key as AgentKey, costMicros: row.costMicros }] : []))
+    // Retired agents included: their spend in the period is still spend.
+    .flatMap((row) => (isAgentKey(row.key) && row.costMicros > 0 ? [{ agent: row.key, costMicros: row.costMicros }] : []))
     .sort((a, b) => b.costMicros - a.costMicros);
   const planByAgent = spend
-    .flatMap((row) => ((AGENT_KEYS as readonly string[]).includes(row.key) && Number(row.tokens) > 0 ? [{ agent: row.key as AgentKey, tokens: Number(row.tokens) }] : []))
+    .flatMap((row) => (isAgentKey(row.key) && Number(row.tokens) > 0 ? [{ agent: row.key, tokens: Number(row.tokens) }] : []))
     .sort((a, b) => b.tokens - a.tokens);
 
   const prefix = taskKeyPrefix(workspace.name);

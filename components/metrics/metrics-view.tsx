@@ -5,12 +5,14 @@ import {
   CircleAlertIcon,
   CircleCheckBigIcon,
   CircleStopIcon,
+  GaugeIcon,
   GitMergeIcon,
   GitPullRequestIcon,
   ListChecksIcon,
   LoaderCircleIcon,
   MessageCircleQuestionIcon,
   RepeatIcon,
+  ScanSearchIcon,
   ScrollTextIcon,
   WalletIcon,
   type LucideIcon,
@@ -25,6 +27,7 @@ import { BarList } from "@/components/metrics/bar-list";
 import { buttonVariants } from "@/components/ui/button";
 import { AGENT_ROLES, formatMicros } from "@/lib/agent-config";
 import type { WorkspaceMetrics } from "@/lib/metrics";
+import type { Difficulty } from "@/lib/agent-run-config";
 import { METRIC_PERIODS, OUTCOMES, REWORK_CAUSES, formatRate, outcomeOf, type Outcome, type ReworkCause } from "@/lib/run-metrics";
 import { cn } from "@/lib/utils";
 import { formatTokens } from "@/lib/cli-agents-config";
@@ -40,9 +43,11 @@ const OUTCOME_META: Record<Outcome, { label: string; icon: LucideIcon; tone: str
 
 const REWORK_META: Record<ReworkCause, { label: string; icon: LucideIcon }> = {
   ci: { label: "CI failed", icon: ListChecksIcon },
-  lead: { label: "Lead sent it back", icon: RepeatIcon },
-  tests: { label: "Tests failed", icon: CircleAlertIcon },
+  tests: { label: "Tester found problems", icon: CircleAlertIcon },
+  review: { label: "Reviewer found blockers", icon: ScanSearchIcon },
 };
+
+const DIFFICULTY_LABEL: Record<Difficulty, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
 
 /** 7 / 30 / 90 days, as links (the page reads `?days=`), styled like the board's segmented filter. */
 function PeriodTabs({ workspaceId, days }: { workspaceId: number; days: number }) {
@@ -104,6 +109,7 @@ export function MetricsView({ workspaceId, metrics }: { workspaceId: number; met
   const finished = summary.delivered + summary.outcomes.failed;
   const reworkTotal = REWORK_CAUSES.reduce((sum, cause) => sum + summary.reworkCauses[cause], 0);
   const agentSpend = metrics.costByAgent.reduce((sum, row) => sum + row.costMicros, 0);
+  const rated = summary.byDifficulty.reduce((sum, row) => sum + row.runs, 0);
 
   return (
     <>
@@ -221,6 +227,34 @@ export function MetricsView({ workspaceId, metrics }: { workspaceId: number; met
           )}
         </section>
       </div>
+
+      <section className="surface flex min-w-0 flex-col">
+        <SurfaceHeader
+          title="By difficulty"
+          description="The Planner's rating picks the Builder's model: fast for easy cards, the flagship for hard ones"
+        />
+        {rated === 0 ? (
+          <SurfaceEmpty icon={GaugeIcon} title="No rated cards" description="Runs the Planner rated show up here, with their spend and how many were delivered." />
+        ) : (
+          <BarList
+            className="p-6"
+            items={summary.byDifficulty.map((row) => ({
+              key: row.difficulty,
+              name: DIFFICULTY_LABEL[row.difficulty],
+              label: (
+                <>
+                  <GaugeIcon className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{DIFFICULTY_LABEL[row.difficulty]}</span>
+                </>
+              ),
+              value: row.costMicros,
+              display: `${formatMicros(row.costMicros)} · ${row.delivered} of ${row.runs} delivered${
+                row.costPerDeliveredMicros === null ? "" : ` · ${formatMicros(row.costPerDeliveredMicros)} per card`
+              }`,
+            }))}
+          />
+        )}
+      </section>
 
       <section className="surface flex min-w-0 flex-col">
         <SurfaceHeader title="Recent runs" description="The latest runs in the period, newest first" />

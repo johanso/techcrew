@@ -100,7 +100,7 @@ export function BoardCardView({
 }
 
 /**
- * Run (▶) — or Merge, when the card's pull request waits for a manual merge, Answer, when the analyst waits on a
+ * Run (▶) — or Merge, when the card's pull request waits for a manual merge, Answer, when the Planner waits on a
  * question, or a check in Done — and the ⋯ menu
  * (which keeps Run, for the rare rerun of a finished card). Rendered beside the card, not inside it, so they never
  * start a drag or open it.
@@ -165,14 +165,14 @@ function CardActions({
                 size="icon-sm"
                 onClick={onAnswer}
                 disabled={running}
-                aria-label={`Answer the analyst's question on ${card.key}`}
+                aria-label={`Answer the Planner's question on ${card.key}`}
                 className="text-warning hover:bg-warning/10 hover:text-warning"
               />
             }
           >
             {running ? <Spinner /> : <MessageCircleReplyIcon />}
           </TooltipTrigger>
-          <TooltipContent>Answer the analyst</TooltipContent>
+          <TooltipContent>Answer the Planner</TooltipContent>
         </Tooltip>
       ) : done && !working ? (
         // A status, not an action: the column and the run line already say how it got here.
@@ -196,7 +196,7 @@ function CardActions({
           >
             {running || working ? <Spinner /> : <PlayIcon />}
           </TooltipTrigger>
-          <TooltipContent>{working ? "Agents are working on it" : card.run ? "Run the agents again" : "Run: the analyst picks it up"}</TooltipContent>
+          <TooltipContent>{working ? "Agents are working on it" : card.run ? "Run the agents again" : "Run: the Planner picks it up"}</TooltipContent>
         </Tooltip>
       )}
       <DropdownMenu>
@@ -241,7 +241,7 @@ function CardActions({
           {needsInfo && (
             <DropdownMenuItem onClick={onAnswer} className="gap-2 py-1.5">
               <MessageCircleReplyIcon />
-              Answer the analyst
+              Answer the Planner
             </DropdownMenuItem>
           )}
           {working ? (

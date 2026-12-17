@@ -253,8 +253,8 @@ export function KanbanBoard({
     });
   };
 
-  // Run: the server starts the agent pipeline, then returns the card assigned to the analyst.
-  // A run started: the analyst takes the card, and the server put it on top of Analysis.
+  // Run: the server starts the agent pipeline, then returns the card assigned to the Planner.
+  // A run started: the Planner takes the card, and the server put it on top of Planning.
   const showRunStarted = (card: BoardCard) => {
     setCards((prev) => (prev[card.id] ? { ...prev, [card.id]: card } : prev));
     setColumns((prev) => {
@@ -271,7 +271,7 @@ export function KanbanBoard({
       if (!result.ok) return showError(result.error, result.link ?? null);
       showRunStarted(result.card);
     } catch {
-      showError(`We couldn't start the analyst on ${card.key}. Please try again.`);
+      showError(`We couldn't start the Planner on ${card.key}. Please try again.`);
     } finally {
       setRunningIds((prev) => {
         const next = new Set(prev);
@@ -291,7 +291,7 @@ export function KanbanBoard({
     }
   };
 
-  // Answer: the server saves the answer and runs the card again; like Run, the analyst takes it into Analysis.
+  // Answer: the server saves the answer and runs the card again; like Run, the Planner takes it into Planning.
   const answerCard: AnswerSubmit = async (card, answer) => {
     setRunningIds((prev) => new Set(prev).add(card.id));
     try {

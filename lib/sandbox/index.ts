@@ -56,7 +56,7 @@ export type RepoSource = () => Promise<ReadableStream<Uint8Array> | null>;
 export const githubSource = (token: string, repo: string, ref: string): RepoSource => () => getRepoTarball(token, repo, ref);
 
 /**
- * Runs `command` on `source` (the pushed commit, or the Developer's working copy: lib/git-workspace.ts worktreeArchive)
+ * Runs `command` on `source` (the pushed commit, or the Builder's working copy: lib/git-workspace.ts worktreeArchive)
  * in the run's sandbox, installing dependencies first when needed.
  */
 export function runRepoCommand(input: { source: RepoSource; runId: number; install: string | null; allowScripts: boolean; command: string }) {

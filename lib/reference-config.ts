@@ -352,7 +352,7 @@ export function imageAttached(ref: Pick<AgentReferenceInfo, "name" | "width" | "
 // ── Run check ──────────────────────────────────────────────────────────────────
 
 /**
- * The stages whose agents must see a card's images and links: the Analyst plans from them and the Developer builds
+ * The stages whose agents must see a card's images and links: the Planner plans from them and the Builder builds
  * from them; with previews on (sandbox + previews), the Tester compares the preview with them too.
  */
 export function referenceVisionStages({ previews }: { previews: boolean }): AgentStage[] {

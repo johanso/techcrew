@@ -54,7 +54,8 @@ export function AgentRoster({
 
   return (
     <>
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Agents">
+      {/* Four agents: two by two, so no card is left alone on a row. */}
+      <section className="grid gap-4 sm:grid-cols-2" aria-label="Agents">
         {agents.map((agent) => (
           <AgentCard
             key={agent.id}

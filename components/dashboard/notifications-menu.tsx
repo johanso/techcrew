@@ -80,7 +80,7 @@ function Item({ item, onOpen }: { item: NotificationView; onOpen: () => void }) 
 }
 
 /**
- * The header bell: what needs the owner (PR ready, analyst questions, stopped runs, out of credit …). Refreshes every
+ * The header bell: what needs the owner (PR ready, the Planner's questions, stopped runs, out of credit …). Refreshes every
  * 30 s while the tab is visible and whenever it opens; opening an item marks it read.
  */
 export function NotificationsMenu({
@@ -166,7 +166,7 @@ export function NotificationsMenu({
               <BellOffIcon />
             </span>
             <p className="text-sm font-semibold">You&apos;re all caught up</p>
-            <p className="text-xs text-muted-foreground">Pull requests ready to merge, questions from the analyst and stopped runs show up here.</p>
+            <p className="text-xs text-muted-foreground">Pull requests ready to merge, questions from the Planner and stopped runs show up here.</p>
           </div>
         ) : (
           <DropdownMenuGroup className="max-h-[min(28rem,70vh)] overflow-y-auto">

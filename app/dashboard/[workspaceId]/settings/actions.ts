@@ -48,7 +48,7 @@ function refresh(workspaceId: number) {
   revalidatePath(`/dashboard/${workspaceId}/ai-team`);
 }
 
-/** Settings → Agents: how cards reach the analyst and how agent pull requests get merged. Bound to the workspace id. */
+/** Settings → Agents: how cards reach the Planner and how agent pull requests get merged. Bound to the workspace id. */
 export async function saveAutomationAction(workspaceId: number, _prev: AutomationFormState, formData: FormData): Promise<AutomationFormState> {
   const workspace = await authorize(workspaceId);
   if (!workspace) return { message: "Workspace not found." };
@@ -243,7 +243,7 @@ export async function inspectSkillAction(workspaceId: number, formData: FormData
   if ("error" in upload) return { ok: false, error: upload.error! };
   try {
     const result = await inspectSkillUpload({ workspace, fileName: upload.name, bytes: upload.bytes, replaceId: upload.replaceId });
-    // The AI review's cost shows in the Security agent's spend.
+    // The AI review's cost shows in the Reviewer's spend.
     if (result.ok) revalidatePath(`/dashboard/${workspaceId}/ai-team`);
     return result;
   } catch (error) {

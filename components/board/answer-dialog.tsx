@@ -16,7 +16,7 @@ import type { BoardCard } from "@/lib/board-config";
 export type AnswerSubmit = (card: BoardCard, answer: string) => Promise<string | void>;
 
 /**
- * Answer the analyst: shows the question of the card's latest run, takes the owner's answer and runs the card again
+ * Answer the Planner: shows the question of the card's latest run, takes the owner's answer and runs the card again
  * (answerCardAction). Opened from the card's Answer button, its ⋯ menu or the agent log.
  */
 export function AnswerDialog({
@@ -75,7 +75,7 @@ function AnswerForm({ card, onSubmit }: { card: BoardCard; onSubmit: (answer: st
         </span>
         <div className="flex min-w-0 flex-col gap-1">
           <p className="eyebrow text-muted-foreground tabular-nums">{card.key}</p>
-          <DialogTitle className="text-lg font-bold">Answer the analyst</DialogTitle>
+          <DialogTitle className="text-lg font-bold">Answer the Planner</DialogTitle>
           <DialogDescription className="line-clamp-2">{card.title}</DialogDescription>
         </div>
       </div>
@@ -85,7 +85,7 @@ function AnswerForm({ card, onSubmit }: { card: BoardCard; onSubmit: (answer: st
 
         {question && (
           <figure className="flex flex-col gap-1.5 rounded-lg bg-muted/60 px-3.5 py-3 ring-1 ring-border/70">
-            <figcaption className="eyebrow text-muted-foreground">The analyst asks</figcaption>
+            <figcaption className="eyebrow text-muted-foreground">The Planner asks</figcaption>
             <blockquote className="text-sm whitespace-pre-line">{question}</blockquote>
           </figure>
         )}
@@ -99,7 +99,7 @@ function AnswerForm({ card, onSubmit }: { card: BoardCard; onSubmit: (answer: st
               setAnswer(event.target.value);
               setFieldError(null);
             }}
-            placeholder="Give the analyst what it needs to plan the work."
+            placeholder="Give the Planner what it needs to plan the work."
             rows={5}
             maxLength={ANSWER_MAX}
             aria-invalid={fieldError ? true : undefined}
@@ -108,7 +108,7 @@ function AnswerForm({ card, onSubmit }: { card: BoardCard; onSubmit: (answer: st
           />
           <FieldError>{fieldError}</FieldError>
           <FieldDescription>
-            The analyst starts again right away, and the agents keep your answer for every later run of this card.
+            The Planner starts again right away, and the agents keep your answer for every later run of this card.
             {card.github && ` If the question is on issue #${card.github.number}, your answer is posted there too.`}
           </FieldDescription>
         </Field>
@@ -118,7 +118,7 @@ function AnswerForm({ card, onSubmit }: { card: BoardCard; onSubmit: (answer: st
         <DialogClose render={<Button type="button" variant="outline" className="h-10" />}>Cancel</DialogClose>
         <Button type="submit" className="h-10 px-4" disabled={pending}>
           {pending ? <Spinner /> : <SendIcon />}
-          {pending ? "Starting the analyst…" : "Answer and run"}
+          {pending ? "Starting the Planner…" : "Answer and run"}
         </Button>
       </div>
     </form>

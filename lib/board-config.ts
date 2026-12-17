@@ -8,10 +8,11 @@ import type { Agent } from "@/lib/agents";
 
 export const BOARD_COLUMNS = [
   { id: "todo", title: "Todo", hint: "Ready to be picked up" },
-  { id: "analysis", title: "Analysis", hint: "The analyst is planning it" },
-  { id: "in_development", title: "In Development", hint: "Agents are building it" },
-  { id: "in_review", title: "In Review", hint: "Waiting for code review" },
-  { id: "testing", title: "Testing", hint: "Being verified" },
+  // The stored id predates the Planner.
+  { id: "analysis", title: "Planning", hint: "The Planner is planning it" },
+  { id: "in_development", title: "In Development", hint: "The Builder is building it" },
+  { id: "testing", title: "Testing", hint: "The Tester is verifying it" },
+  { id: "in_review", title: "In Review", hint: "The Reviewer is reviewing it, or it waits for the merge" },
   { id: "done", title: "Done", hint: "Completed work" },
 ] as const;
 
@@ -74,7 +75,7 @@ export type BoardData = {
 };
 
 export function emptyColumns(): BoardColumns {
-  return { todo: [], analysis: [], in_development: [], in_review: [], testing: [], done: [] };
+  return { todo: [], analysis: [], in_development: [], testing: [], in_review: [], done: [] };
 }
 
 export function isBoardColumnId(value: unknown): value is BoardColumnId {

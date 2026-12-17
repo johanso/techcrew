@@ -55,7 +55,7 @@ const RISK: Record<RiskLevel, { icon: LucideIcon; tone: string; label: string }>
   high: { icon: ShieldAlertIcon, tone: "text-error", label: "High" },
 };
 
-/** The Lead's risk rating, same chip shape as the verdicts. */
+/** The final risk rating (the Reviewer's, raised to the floor), same chip shape as the verdicts. */
 function RiskChip({ risk }: { risk: RiskLevel }) {
   const meta = RISK[risk];
   return (
@@ -68,9 +68,9 @@ function RiskChip({ risk }: { risk: RiskLevel }) {
 }
 
 const DESCRIPTION: Record<MergeMode, string> = {
-  manual: "Changes your agents propose. Merge them here once the Lead approves and tests pass.",
+  manual: "Changes your agents propose. Merge them here once the tests pass and the Reviewer approves.",
   auto_low_risk: "Changes your agents propose. Low-risk ones merge automatically once tests and CI pass; the rest wait for you here.",
-  auto: "Changes your agents propose. They merge automatically once the Lead approves and tests and CI pass.",
+  auto: "Changes your agents propose. They merge automatically once CI and the tests pass and the Reviewer approves.",
 };
 
 function PullRequestRow({ pr, workspaceId }: { pr: PullRequestView; workspaceId: number }) {
@@ -107,14 +107,14 @@ function PullRequestRow({ pr, workspaceId }: { pr: PullRequestView; workspaceId:
         </p>
         <div className="flex flex-wrap gap-1.5">
           <VerdictChip
-            label="Approval"
-            value={pr.reviewStatus === "approved" ? "Approved" : pr.reviewStatus === "changes_requested" ? "Changes requested" : "Pending"}
-            verdict={pr.reviewStatus === "approved" ? "pass" : pr.reviewStatus === "changes_requested" ? "fail" : "pending"}
-          />
-          <VerdictChip
             label="Tests"
             value={pr.testStatus === "passed" ? "Passed" : pr.testStatus === "failed" ? "Failed" : "Pending"}
             verdict={pr.testStatus === "passed" ? "pass" : pr.testStatus === "failed" ? "fail" : "pending"}
+          />
+          <VerdictChip
+            label="Review"
+            value={pr.reviewStatus === "approved" ? "Approved" : pr.reviewStatus === "changes_requested" ? "Changes requested" : "Pending"}
+            verdict={pr.reviewStatus === "approved" ? "pass" : pr.reviewStatus === "changes_requested" ? "fail" : "pending"}
           />
           {pr.risk && <RiskChip risk={pr.risk} />}
         </div>
@@ -190,7 +190,7 @@ export function PullRequestsView({
         <SectionEmpty
           icon={GitPullRequestIcon}
           title="No agent pull requests yet"
-          description="When the Developer finishes a card, its pull request appears here with the approval, test results and risk."
+          description="When the Builder finishes a card, its pull request appears here with the test results, the review and the risk."
         />
       ) : (
         <section className="surface min-w-0" aria-labelledby="pr-list-title">

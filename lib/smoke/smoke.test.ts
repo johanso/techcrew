@@ -136,8 +136,8 @@ describe("the pipeline check", () => {
     expect(checkPipeline(all)).toEqual({ ok: true });
   });
   it("names a stage that never ran", () => {
-    const out = checkPipeline(all.filter((row) => row.stage !== "security"));
-    expect(out).toMatchObject({ ok: false, problems: [expect.stringContaining("security")] });
+    const out = checkPipeline(all.filter((row) => row.stage !== "review"));
+    expect(out).toMatchObject({ ok: false, problems: [expect.stringContaining("review")] });
   });
   it("names a failed or stopped row", () => {
     expect(checkPipeline([...all, step("testing", { ok: false, summary: "no" })])).toMatchObject({ ok: false });
@@ -153,7 +153,8 @@ describe("the summary", () => {
     );
     expect(rows[0]).toEqual({ stage: "analysis", steps: 2, status: "ok", seconds: 20 });
     expect(rows[1]).toMatchObject({ stage: "development", seconds: 60 });
-    expect(rows[2]).toMatchObject({ stage: "review", status: "missing", steps: 0 });
+    expect(rows[2]).toMatchObject({ stage: "testing", status: "missing", steps: 0 });
+    expect(rows.map((row) => row.stage)).toEqual(["analysis", "development", "testing", "review"]);
     const text = formatSummary(rows, { totalSeconds: 275, outcome: "PASSED", pullRequest: 4, branch: "agent/smk-1-x" });
     expect(text).toContain("analysis");
     expect(text).toContain("total 4m 35s · PASSED · PR #4 · agent/smk-1-x");

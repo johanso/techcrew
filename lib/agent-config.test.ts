@@ -5,6 +5,7 @@ import {
   AGENT_KEYS,
   AGENT_ROLES,
   PROVIDER_IDS,
+  RETIRED_AGENT_KEYS,
   agentModel,
   agentModelFor,
   defaultProvider,
@@ -12,6 +13,8 @@ import {
   normalizeFallbackOrder,
   effectiveFallbackOrder,
   formatMicros,
+  isAgentKey,
+  isTeamAgentKey,
   roleDefaultModel,
 } from "@/lib/agent-config";
 import { buildCatalog, findModel, modelProvider, parseCatalogResponse } from "@/lib/model-catalog-config";
@@ -36,9 +39,15 @@ describe("roles", () => {
     }
   });
 
-  it("starts the Tester on a fast model and the others on a balanced one", () => {
-    expect(AGENT_ROLES.tester.defaults.tier).toBe("fast");
-    for (const key of AGENT_KEYS.filter((k) => k !== "tester")) expect(AGENT_ROLES[key].defaults.tier, key).toBe("balanced");
+  it("is the four-agent team in pipeline order, with the retired roles still named", () => {
+    expect(AGENT_KEYS).toEqual(["analyst", "developer", "tester", "reviewer"]);
+    expect(AGENT_KEYS.map((key) => AGENT_ROLES[key].name)).toEqual(["Planner", "Builder", "Tester", "Reviewer"]);
+    expect(RETIRED_AGENT_KEYS.every((key) => isAgentKey(key) && !isTeamAgentKey(key))).toBe(true);
+    expect(AGENT_ROLES.lead.name).toBe("Lead");
+  });
+
+  it("starts the Planner and the Tester on a fast model, the Builder and the Reviewer on a balanced one", () => {
+    expect(AGENT_KEYS.map((key) => AGENT_ROLES[key].defaults.tier)).toEqual(["fast", "balanced", "fast", "balanced"]);
     expect(roleDefaultModel(live, "developer", "anthropic")).toBe("claude-sonnet-5-5");
     expect(roleDefaultModel(live, "tester", "anthropic")).toBe("claude-haiku-5-5");
     expect(roleDefaultModel(live, "developer", "openai")).toBe("gpt-6.1-terra");
@@ -68,12 +77,13 @@ describe("agentModelFor", () => {
   });
 
   it("uses the role default for an id no company takes", () => {
-    expect(agentModelFor(live, "analyst", "anthropic", "retired-model", {})).toBe("claude-sonnet-5-5");
+    expect(agentModelFor(live, "reviewer", "anthropic", "retired-model", {})).toBe("claude-sonnet-5-5");
+    expect(agentModelFor(live, "analyst", "anthropic", "retired-model", {})).toBe("claude-haiku-5-5");
   });
 
   it("moves to OpenRouter tier for tier", () => {
     expect(findModel(live, agentModelFor(live, "tester", "openrouter", "gpt-6-luna", {}))?.tier).toBe("fast");
-    expect(agentModelFor(live, "lead", "openai", "claude-sonnet-5-5", {})).toBe("gpt-6.1-terra");
+    expect(agentModelFor(live, "reviewer", "openai", "claude-sonnet-5-5", {})).toBe("gpt-6.1-terra");
   });
 
   it("ignores a remembered model from the wrong company", () => {

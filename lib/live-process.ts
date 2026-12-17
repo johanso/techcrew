@@ -1,26 +1,26 @@
-import { AGENT_ROLES, formatMicros, type AgentKey } from "@/lib/agent-config";
+import { AGENT_ROLES, formatMicros, type TeamAgentKey } from "@/lib/agent-config";
 import {
   AGENT_STAGE,
   PHASE_META,
   RUN_STAGES,
-  STAGE_META,
   TOOL_LABEL,
+  reviewDecision,
   type AgentStage,
   type AnalystBrief,
-  type LeadDecision,
+  type Difficulty,
   type MergeMode,
-  type ReviewReport,
+  type ReviewerReport,
   type RunStage,
-  type SecurityReport,
   type TestReport,
 } from "@/lib/agent-run-config";
 import type { IssueType } from "@/lib/board-config";
 import { ciSummary, type CiResult } from "@/lib/ci-gate";
 
 /**
- * The AI Team page's live process: a card in flight as six steps (one per pipeline phase). Pure and client-safe:
- * getTeamOverview (lib/agents.ts) loads a LiveRun, liveProcessSteps turns it into what the page shows. Only tool
- * names and targets reach the client, never tool content.
+ * The AI Team page's live process: a card in flight as four steps, one per agent (Planner, Builder, Tester, Reviewer);
+ * the merge after them is automatic and shows in the run's line. Pure and client-safe: getTeamOverview
+ * (lib/agents.ts) loads a LiveRun, liveProcessSteps turns it into what the page shows. Only tool names and targets
+ * reach the client, never tool content.
  */
 
 /** One logged tool call. */
@@ -45,6 +45,7 @@ export type LiveRun = {
   title: string;
   type: IssueType;
   status: "queued" | "running";
+  /** Null while queued, and for a run still in a retired phase (approval). */
   phase: RunStage | null;
   round: number;
   startedAt: Date;
@@ -52,54 +53,53 @@ export type LiveRun = {
   branch: string | null;
   pullRequest: number | null;
   brief: AnalystBrief | null;
-  review: ReviewReport | null;
-  securityReport: SecurityReport | null;
-  approval: LeadDecision | null;
+  difficulty: Difficulty | null;
   testReport: TestReport | null;
-  /** CI on this round's push, once the Developer opened or updated the pull request. */
+  reviewerReport: ReviewerReport | null;
+  /** CI on this round's push, once the Builder opened or updated the pull request. */
   ci: CiResult | null;
   stages: Partial<Record<AgentStage, LiveStage>>;
 };
 
 export const LIVE_ACTIONS = 3;
 
+/** The steps of the live process: one per agent, in pipeline order (merge is code, not a step). */
+export const LIVE_PHASES = RUN_STAGES.filter((phase): phase is Exclude<RunStage, "merge"> => phase !== "merge");
+export type LivePhase = (typeof LIVE_PHASES)[number];
+
 export type StepState = "idle" | "pending" | "working" | "done";
 
 export type LiveStepView = {
-  phase: RunStage;
+  phase: LivePhase;
   number: number;
   title: string;
   state: StepState;
-  people: { agent: AgentKey; working: boolean }[];
-  /** "Analyst", "Reviewer + Security", "Automatic". */
+  people: { agent: TeamAgentKey; working: boolean }[];
+  /** "Planner", "Builder" … */
   who: string;
   /** What the step does (idle), is doing (working) or did (done). */
   text: string;
-  /** Latest actions while working, oldest first; `agent` is set when two agents share the step. */
-  actions: { agent: AgentKey | null; label: string; target: string | null; ok: boolean; at: Date }[];
+  /** Latest actions while working, oldest first. `agent` is null: each step has one agent. */
+  actions: { agent: TeamAgentKey | null; label: string; target: string | null; ok: boolean; at: Date }[];
   /** "Turn 3 of 12 · $0.01 so far" while working. */
   meta: string | null;
 };
 
-const IDLE: Record<RunStage, string> = {
-  analysis: "Turns a card into a brief, or asks you when something is missing.",
-  development: "Builds what the brief asks for on its own branch, opens a pull request and waits for CI.",
-  review: "Reviewer and Security check the pull request at the same time.",
-  approval: "The Lead combines both reviews, decides on rework and rates the risk.",
-  testing: "Verifies the change against the brief and CI.",
-  merge: "",
+const IDLE: Record<LivePhase, string> = {
+  analysis: "Turns a card into acceptance criteria and a plan, rates its difficulty, or asks you when something is missing.",
+  development: "Builds the plan on its own branch with a model that fits the difficulty, opens a pull request and waits for CI.",
+  testing: "Runs your checks on the pushed commit, maps every acceptance criterion to its proof and lists the gaps.",
+  review: "Reviews correctness, security and scope, rates the risk and decides; only blockers send the work back.",
 };
 
 const MERGE_IDLE: Record<MergeMode, string> = {
-  manual: "Waits for you to merge it on the Pull Requests page.",
-  auto_low_risk: "Low risk merges itself once CI is green; medium or high waits for you.",
-  auto: "Merges itself once CI is green.",
+  manual: "Then it waits for you to merge it on the Pull Requests page.",
+  auto_low_risk: "Then low risk merges itself once CI is green; medium or high waits for you.",
+  auto: "Then it merges itself once CI is green.",
 };
 
 /** How an agent is named at the start of a sentence. */
-function subject(agent: AgentKey) {
-  return agent === "security" ? "Security" : `The ${AGENT_ROLES[agent].name}`;
-}
+const subject = (agent: TeamAgentKey) => `The ${AGENT_ROLES[agent].name}`;
 
 const prLabel = (run: Pick<LiveRun, "pullRequest" | "branch">) =>
   run.pullRequest ? `PR #${run.pullRequest}` : run.branch ? run.branch : "the pull request";
@@ -124,6 +124,14 @@ function doing(stage: AgentStage, last: LiveAction | undefined, run: Pick<LiveRu
       return `reading the diff of ${prLabel(run)}`;
     case "get_checks":
       return `checking CI on ${prLabel(run)}`;
+    case "run_tests":
+      return "running the tests";
+    case "run_build":
+      return "running the build";
+    case "run_command":
+      return target ? `running ${target}` : "running a check";
+    case "browse_preview":
+      return target ? `opening ${target} in the preview` : "opening the preview";
     case "search_skill":
       return target ? `searching the skill ${target}` : "searching its skills";
     case "read_skill":
@@ -131,22 +139,18 @@ function doing(stage: AgentStage, last: LiveAction | undefined, run: Pick<LiveRu
   }
   switch (stage) {
     case "analysis":
-      return `reading ${run.key} and the repository to write the brief`;
+      return `reading ${run.key} and the repository to plan it`;
     case "development":
       return run.branch ? `working on branch ${run.branch}` : "setting up its branch";
+    case "testing":
+      return `verifying ${prLabel(run)} against the plan`;
     case "review":
       return `starting on ${prLabel(run)}`;
-    case "security":
-      return `starting the security scan of ${prLabel(run)}`;
-    case "approval":
-      return "combining both reviews and rating the risk";
-    case "testing":
-      return `verifying ${prLabel(run)} against the brief`;
   }
 }
 
-/** "The Developer is editing src/styles.css." for an agent card or a step. */
-export function agentDoingSentence(agent: AgentKey, run: LiveRun) {
+/** "The Builder is editing src/styles.css." for an agent card or a step. */
+export function agentDoingSentence(agent: TeamAgentKey, run: LiveRun) {
   const stage = AGENT_STAGE[agent];
   const live = run.stages[stage];
   return `${subject(agent)} is ${doing(stage, live?.actions.at(-1), run)}.`;
@@ -155,10 +159,11 @@ export function agentDoingSentence(agent: AgentKey, run: LiveRun) {
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /** What a finished step produced. */
-function doneText(phase: RunStage, run: LiveRun): string {
+function doneText(phase: LivePhase, run: LiveRun): string {
   switch (phase) {
     case "analysis":
-      return run.brief ? `Brief ready: ${run.brief.summary}` : "Brief ready.";
+      if (!run.brief) return "Plan ready.";
+      return `Plan ready${run.difficulty ? ` (${run.difficulty})` : ""}: ${run.brief.summary}`;
     case "development":
       return [
         run.pullRequest ? `Pull request #${run.pullRequest} is open${run.branch ? ` on ${run.branch}` : ""}.` : "Work committed.",
@@ -166,36 +171,26 @@ function doneText(phase: RunStage, run: LiveRun): string {
       ]
         .filter(Boolean)
         .join(" ");
-    case "review": {
-      const review = run.review ? (run.review.verdict === "approve" ? "Reviewer approved" : "Reviewer asked for changes") : "Reviewer done";
-      const count = run.securityReport?.findings.length ?? 0;
-      const security = run.securityReport ? (count ? `Security found ${plural(count, "issue")}` : "Security found nothing") : "Security done";
-      return `${review} · ${security}.`;
+    case "testing": {
+      const report = run.testReport;
+      if (!report) return "Verified.";
+      const proven = report.criteria?.filter((c) => c.proven).length;
+      return [
+        report.verdict === "pass" ? "Tests passed" : "Tests failed",
+        report.criteria?.length ? `${proven} of ${report.criteria.length} ${report.criteria.length === 1 ? "criterion" : "criteria"} proven` : "",
+        report.gaps?.length ? plural(report.gaps.length, "gap") : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+        .concat(".");
     }
-    case "approval":
-      if (!run.approval) return "Decided.";
-      return run.approval.decision === "approve"
-        ? `Approved · ${run.approval.risk} risk.`
-        : `Sent back to the Developer: ${run.approval.summary}`;
-    case "testing":
-      if (!run.testReport) return "Verified.";
-      return `${run.testReport.verdict === "pass" ? "Tests passed" : "Tests failed"} · ${plural(
-        run.testReport.checks.filter((c) => c.passed).length,
-        "check"
-      )} held.`;
-    case "merge":
-      return "Merged.";
+    case "review": {
+      const report = run.reviewerReport;
+      if (!report) return "Reviewed.";
+      const { verdict, blockers } = reviewDecision(report);
+      return verdict === "approve" ? `Approved · ${report.risk} risk.` : `Sent back to the Builder: ${plural(blockers.length, "blocker")}.`;
+    }
   }
-}
-
-/** A stage's own end, when the other agent of its phase still works: "Security finished: no issues." */
-function stageEndText(stage: AgentStage, run: LiveRun) {
-  if (stage === "security" && run.securityReport) {
-    const count = run.securityReport.findings.length;
-    return `Security finished: ${count ? plural(count, "issue") : "no issues"}.`;
-  }
-  if (stage === "review" && run.review) return `The Reviewer finished: ${run.review.verdict === "approve" ? "approved" : "changes requested"}.`;
-  return `${subject(STAGE_META[stage].agent)} finished.`;
 }
 
 function turnMeta(stage: LiveStage | undefined) {
@@ -203,56 +198,38 @@ function turnMeta(stage: LiveStage | undefined) {
   return stage.turn > 0 ? `turn ${stage.turn} of ${stage.maxTurns}` : `up to ${stage.maxTurns} turns`;
 }
 
-function workingStep(phase: RunStage, run: LiveRun): Pick<LiveStepView, "people" | "text" | "actions" | "meta"> {
-  const agents = PHASE_META[phase].agents;
-  if (!agents.length) {
-    return {
-      people: [],
-      text: `Merging ${prLabel(run)} once GitHub says it can merge and CI is green.`,
-      actions: [],
-      meta: "No model cost",
-    };
+function workingStep(phase: LivePhase, run: LiveRun): Pick<LiveStepView, "people" | "text" | "actions" | "meta"> {
+  const [agent] = PHASE_META[phase].agents;
+  if (!agent) return { people: [], text: "", actions: [], meta: null };
+  const live = run.stages[AGENT_STAGE[agent]];
+  // The Builder finished and the CI gate holds the card until the checks decide.
+  if (phase === "development" && live?.end && run.ci?.state === "waiting") {
+    return { people: [{ agent, working: false }], text: `Waiting for CI on ${prLabel(run)}.`, actions: [], meta: "No model cost" };
   }
-  // The Developer finished and the CI gate holds the card until the checks decide.
-  if (phase === "development" && run.stages.development?.end && run.ci?.state === "waiting") {
-    return { people: [{ agent: "developer", working: false }], text: `Waiting for CI on ${prLabel(run)}.`, actions: [], meta: "No model cost" };
+  // The Tester's stage hasn't started: the preview builds first.
+  if (phase === "testing" && !live) {
+    return { people: [{ agent, working: false }], text: `Getting ${prLabel(run)} ready for the Tester.`, actions: [], meta: "No model cost" };
   }
-  const people = agents.map((agent) => ({ agent, working: !run.stages[AGENT_STAGE[agent]]?.end }));
-  const text = people
-    .map(({ agent, working }) => (working ? agentDoingSentence(agent, run) : stageEndText(AGENT_STAGE[agent], run)))
-    .join(" ");
-  const shared = agents.length > 1;
-  const actions = agents
-    .flatMap((agent) =>
-      (run.stages[AGENT_STAGE[agent]]?.actions ?? []).map((action) => ({
-        agent: shared ? agent : null,
-        label: TOOL_LABEL[action.tool] ?? action.tool,
-        target: action.target,
-        ok: action.ok,
-        at: action.at,
-      }))
-    )
-    .sort((a, b) => a.at.getTime() - b.at.getTime())
+  const working = !live?.end;
+  const actions = (live?.actions ?? [])
+    .map((action) => ({ agent: null, label: TOOL_LABEL[action.tool] ?? action.tool, target: action.target, ok: action.ok, at: action.at }))
     .slice(-LIVE_ACTIONS);
-  const stages = agents.map((agent) => run.stages[AGENT_STAGE[agent]]);
-  const cost = stages.reduce((sum, stage) => sum + (stage?.costMicros ?? 0), 0);
-  const turns = agents
-    .map((agent, i) => {
-      const meta = turnMeta(stages[i]);
-      return meta && (shared ? `${AGENT_ROLES[agent].name} ${meta}` : meta);
-    })
-    .filter(Boolean);
-  const meta = [...turns, `${formatMicros(cost)} so far`].join(" · ");
-  return { people, text, actions, meta: meta.charAt(0).toUpperCase() + meta.slice(1) };
+  const meta = [turnMeta(live), `${formatMicros(live?.costMicros ?? 0)} so far`].filter(Boolean).join(" · ");
+  return {
+    people: [{ agent, working }],
+    text: working ? agentDoingSentence(agent, run) : `${subject(agent)} finished.`,
+    actions,
+    meta: meta.charAt(0).toUpperCase() + meta.slice(1),
+  };
 }
 
 /**
- * The six steps for one run in flight, or every step idle when `run` is null (nothing running). A queued run shows
- * every step up next.
+ * The four steps for one run in flight, or every step idle when `run` is null (nothing running). A queued run shows
+ * every step up next; a run in the merge phase shows all four done.
  */
 export function liveProcessSteps(run: LiveRun | null, mergeMode: MergeMode): LiveStepView[] {
   const current = run?.status === "running" && run.phase ? RUN_STAGES.indexOf(run.phase) : -1;
-  return RUN_STAGES.map((phase, index): LiveStepView => {
+  return LIVE_PHASES.map((phase, index): LiveStepView => {
     const agents = PHASE_META[phase].agents;
     const state: StepState = !run ? "idle" : index < current ? "done" : index === current ? "working" : "pending";
     const base: LiveStepView = {
@@ -261,8 +238,8 @@ export function liveProcessSteps(run: LiveRun | null, mergeMode: MergeMode): Liv
       title: PHASE_META[phase].label,
       state,
       people: agents.map((agent) => ({ agent, working: false })),
-      who: agents.length ? agents.map((agent) => AGENT_ROLES[agent].name).join(" + ") : "Automatic",
-      text: phase === "merge" ? MERGE_IDLE[mergeMode] : IDLE[phase],
+      who: agents.map((agent) => AGENT_ROLES[agent].name).join(" + "),
+      text: phase === "review" ? `${IDLE.review} ${MERGE_IDLE[mergeMode]}` : IDLE[phase],
       actions: [],
       meta: null,
     };
@@ -273,11 +250,12 @@ export function liveProcessSteps(run: LiveRun | null, mergeMode: MergeMode): Liv
   });
 }
 
-/** One line for the card in flight: "Running 2:41 · step 3 of 6 · rework 1". */
+/** One line for the card in flight: "Running 2:41 · step 3 of 4 · rework 1", or "· merging" after the review. */
 export function liveRunMeta(run: LiveRun, now: Date) {
   if (run.status === "queued") return "Queued for the agents";
   const seconds = Math.max(0, Math.floor((now.getTime() - run.startedAt.getTime()) / 1000));
   const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  const step = run.phase ? ` · step ${RUN_STAGES.indexOf(run.phase) + 1} of ${RUN_STAGES.length}` : "";
+  const index = run.phase ? LIVE_PHASES.indexOf(run.phase as LivePhase) : -1;
+  const step = run.phase === "merge" ? " · merging" : index >= 0 ? ` · step ${index + 1} of ${LIVE_PHASES.length}` : "";
   return `Running ${elapsed}${step}${run.round > 0 ? ` · rework ${run.round}` : ""}`;
 }
