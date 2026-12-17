@@ -6,9 +6,8 @@ pull request; follow [AGENTS.md](../AGENTS.md) for every change (conventions, de
 **Unreleased**, docs kept current, migrations through `npm run db:generate`, `npm run check` green before each commit).
 
 **Decided by the owner (2026-12-17):** the four-agent team in part 1, with the Tester before the Reviewer; remove
-per-agent permissions and the Trust Score; remove the S3 import; **keep** the remote sandbox mode for now. Work lands
-on the local branch `restructure`, one commit per workstream, no push. **Still open:** the Brain (part 5). Ask before
-starting a workstream that depends on an open decision.
+per-agent permissions and the Trust Score; remove the S3 import; **keep** the remote sandbox mode for now; **remove the Brain** (code and UI; its tables stay unused until a later migration drops them). Work lands
+on the local branch `restructure`, one commit per workstream, no push. Nothing is open.
 
 Principles every item follows:
 
@@ -180,7 +179,7 @@ Each line is its own PR; ask the owner before deleting.
 | Per-agent permissions and the Trust Score (`lib/agent-trust.ts`, trust panel, AI trust reviews) | With a worktree, a sandbox and a protected branch, the real limits are the environment; a permission matrix mostly blocks agents. | Keep the path guards and the protected paths: those are environment, not permissions. |
 | AI review of uploaded skills | Uploaded skills are text the agents read, scanned by deterministic rules already. | Keep the rule scan. |
 | The six-agent pipeline's leftovers | Part 1. | Security and Lead prompts, stages, live-process steps, docs. |
-| **Brain (open decision)** | ~6,000 lines: notes, signals, librarian, proposals. Value not yet shown in real runs. | Proposal: keep the repository notes (`.techteam/memory/`, read like AGENTS.md); pause signals and the librarian behind a flag until they prove useful. Owner decides. |
+| **Brain** (decided: remove) | ~6,000 lines: notes, signals, librarian, proposals; not used. | Remove the page, Remember this, the rejection prompt, signals, librarian, proposals, memory settings, `search_memory` / `read_memory` and the Memory prompt block. Tables stay (unused) until a later migration; `.techteam/` stays a protected path. With the worktree, agents read the repository's own AGENTS.md / CLAUDE.md instead. After part 1. |
 | Housekeeping (owner, not code) | 44 local branches, stale `.claude/worktrees/`. | Delete merged branches; refresh docs/status.md. |
 
 AI settings get progressive disclosure: one recommended route (the Claude plan when Claude Code is found, else one API
@@ -208,5 +207,5 @@ Multi-user hosting, a desktop installer, replacing Inngest, creating GitHub issu
 1. Removals that cost nothing: S3, `cn`, housekeeping.
 2. Part 2 (worktree) and part 3 (gate): the base the Builder and the Tester need.
 3. Part 1 (four agents, difficulty → tier).
-4. Part 4 (caps, notifications), then the rest of part 5 one PR at a time, Brain after the owner's decision.
+4. Part 4 (caps, notifications), then the rest of part 5 one PR at a time (Brain included).
 5. Part 6.
