@@ -39,6 +39,14 @@ export async function updateAgentAutomation(workspaceId: number, values: { agent
     .where(eq(workspaces.id, workspaceId));
 }
 
+/** Settings → Spending limits: the cap per card run and the optional monthly cap (null = none), in cents. */
+export async function updateCostCaps(workspaceId: number, values: { runCostCapCents: number; monthlyCostCapCents: number | null }) {
+  await db
+    .update(workspaces)
+    .set({ ...values, updatedAt: new Date() })
+    .where(eq(workspaces.id, workspaceId));
+}
+
 /** Settings → Checks: the commands agents run to prove a change works. Empty = not set up (null). */
 export async function updateVerifyCommands(workspaceId: number, commands: VerifyCommand[]) {
   await db

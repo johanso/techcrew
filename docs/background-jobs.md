@@ -88,7 +88,7 @@ analysis ──ready──▶ development ──▶ PR ──┤                
 - **Stages** (`runStage` in `agent-run.ts`): one per agent (`AGENT_STAGES`: analysis, development, review, security,
   approval, testing). Review and security run in **parallel** (`Promise.all` of two `runStage` calls): Inngest runs
   their steps side by side, each still one step per model turn, with ids prefixed by the stage so they never collide.
-  1. `<stage>-<round>-start` → `beginStage`: agent enabled + under budget (`checkAgentCanRun`; no budget check when the
+  1. `<stage>-<round>-start` → `beginStage`: agent enabled + workspace under its monthly cap (`checkAgentCanRun`; no cap check when the
      agent's stage takes the owner's plan on this computer), run marked running in the stage's phase only if it's still active
      (`markStageRunning`), card moved to the phase's column and assigned (the phase's first agent only), a `task_run`
      activity row opened.
@@ -98,7 +98,7 @@ analysis ──ready──▶ development ──▶ PR ──┤                
      by the turns it used, and when the plan runs out the stage sleeps (`<stage>-<round>-plan-wait-<k>`,
      `step.sleepUntil` the reset) and resumes the same session in `…-turn-<n>-after-wait-<k>`, or restarts on the API
      key. On the **API route**: one model call (`lib/agent-loop.ts`) plus its tool calls
-     (`lib/agent-tools.ts`). Re-checks pause/budget each turn; adds the turn's cost to the activity row and the run.
+     (`lib/agent-tools.ts`). Re-checks pause and the spending caps (`capProblem`: the run's cost against `run_cost_cap_cents`, the workspace's month against `monthly_cost_cap_cents`; API route only) each turn; adds the turn's cost to the activity row and the run.
      The model is pinned on the stage's first turn. **OpenAI**: the conversation lives on OpenAI
      (`previous_response_id`); steps only carry pending tool outputs. **Anthropic** and **OpenRouter** (Chat
      Completions): the conversation is stored in `agent_run_messages` and steps only carry its length, so step output
@@ -143,7 +143,7 @@ analysis ──ready──▶ development ──▶ PR ──┤                
 
 Every 2 minutes: for each workspace with **Settings → Agents → Task pickup: Automatic** and no `queued`/`running`
 run, creates a run for the top Todo card that **was never run** and sends `agent/task.run`. Skipped
-for a workspace while the Analyst is paused or over budget (not on the owner's plan), or an agent's model has neither a key nor the plan on this computer. Every computer whose Inngest is up runs this cron
+for a workspace while the Analyst is paused or the workspace reached its monthly cap (not on the owner's plan), or an agent's model has neither a key nor the plan on this computer. Every computer whose Inngest is up runs this cron
 (they share the database); `AGENTS_AUTO_PICKUP=false` turns it off on one, and a card can't get two runs in flight
 (unique index), so two computers never start the same card. Cards that were run before (failed,
 needs info) wait for a human to press Run (or Answer, for a question). A never-run follow-up card the Tester filed

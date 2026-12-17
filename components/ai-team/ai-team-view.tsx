@@ -42,8 +42,8 @@ export function AiTeamView({
   routes: AgentRoutes | null;
 }) {
   const onPlan = routes ? Object.values(routes).filter((route) => route !== null && route !== "api").length : 0;
-  const budgetMicros = stats.monthBudgetCents * (MICROS_PER_USD / 100);
-  const usedPercent = budgetMicros > 0 ? (stats.monthSpendMicros / budgetMicros) * 100 : 0;
+  const capMicros = stats.monthlyCapCents === null ? 0 : stats.monthlyCapCents * (MICROS_PER_USD / 100);
+  const usedPercent = capMicros > 0 ? (stats.monthSpendMicros / capMicros) * 100 : 0;
   const paused = stats.total - stats.active;
 
   return (
@@ -51,7 +51,7 @@ export function AiTeamView({
       <PageHeader
         eyebrow="Team"
         title="AI Team"
-        description={`Your agents work on ${workspace.githubRepoFullName}. Configure what each one does, which model it uses and how much it can spend.`}
+        description={`Your agents work on ${workspace.githubRepoFullName}. Configure what each one does, and which model it uses.`}
         actions={
           !aiEnabled && (
             <Link
@@ -89,7 +89,7 @@ export function AiTeamView({
           icon={CoinsIcon}
           label={routes ? "API spending this month" : "Monthly spending"}
           value={formatMicros(stats.monthSpendMicros)}
-          hint={`of ${formatCents(stats.monthBudgetCents)} budget · ${usedPercent > 0 && usedPercent < 1 ? "<1" : Math.round(usedPercent)}% used${
+          hint={`${stats.monthlyCapCents === null ? "No monthly limit" : `of ${formatCents(stats.monthlyCapCents)} limit`}${
             onPlan ? ` · ${onPlan} agent${onPlan === 1 ? "" : "s"} on your plans` : ""
           }`}
           tone={usedPercent >= 100 ? "text-error" : usedPercent >= 75 ? "text-warning" : "text-action"}

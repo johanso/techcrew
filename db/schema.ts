@@ -76,6 +76,10 @@ export const workspaces = pgTable(
     // agent pull requests merge on their own (always, or only when the Lead rated them low risk).
     agentAutoPickup: boolean("agent_auto_pickup").default(false).notNull(),
     agentMergeMode: text("agent_merge_mode").default("manual").notNull(),
+    // Spending limits (Settings → Spending limits, lib/spend-caps.ts): a card's run stops at the run cap; a workspace stops
+    // taking runs at the monthly cap (null = none). API spend only: plan stages cost no money.
+    runCostCapCents: integer("run_cost_cap_cents").default(300).notNull(),
+    monthlyCostCapCents: integer("monthly_cost_cap_cents"),
     // When a company runs out of credit mid-run and the other one has a key, move the agents on it there and restart
     // the stage instead of stopping (Settings → AI providers). Off by default: moving changes those agents' models.
     aiAutoFailover: boolean("ai_auto_failover").default(false).notNull(),
@@ -204,6 +208,7 @@ export const agents = pgTable(
     // Per-agent permissions (SQL name "skills", from v0.1).
     // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     permissions: text("skills").array().notNull().default(sql`'{}'::text[]`),
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     monthlyBudgetCents: integer("monthly_budget_cents").notNull(),
     // Model turns allowed per stage before the agent must submit its result. Null = the role's default.
     maxTurns: integer("max_turns"),

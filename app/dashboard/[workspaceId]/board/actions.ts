@@ -136,8 +136,8 @@ export async function answerCardAction(workspaceId: number, cardId: string, raw:
 async function startRun(auth: NonNullable<Awaited<ReturnType<typeof authorize>>>, taskId: number): Promise<CardActionResult> {
   if (await getActiveRun(auth.workspace.id, taskId)) return { ok: false, error: "The agents are already working on this card." };
   const agent = getAgent(RUN_AGENT_ID)!;
-  // Paused or out-of-budget agents don't take new work (configured on the AI Team page). On the owner's plan the
-  // budget doesn't apply: it spends nothing.
+  // Paused agents, or a workspace at its monthly cap, don't take new work. On the owner's plan the cap doesn't
+  // apply: it spends no money.
   const allowed = await checkAgentCanRun(auth.workspace.id, RUN_AGENT_ID, { onPlan: await agentOnPlan(auth.workspace, RUN_AGENT_ID) });
   if (!allowed.ok) return allowed;
   const modelProblem = await pipelineModelProblem(auth.workspace.id);

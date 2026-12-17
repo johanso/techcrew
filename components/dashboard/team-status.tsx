@@ -4,11 +4,11 @@ import Link from "next/link";
 import { formatDistanceToNowStrict } from "date-fns";
 import { ArrowRightIcon } from "lucide-react";
 
-import { AgentPortrait, AgentStatusBadge, BudgetMeter } from "@/components/ai-team/agent-visuals";
+import { AgentPortrait, AgentStatusBadge } from "@/components/ai-team/agent-visuals";
 import { SurfaceHeader } from "@/components/dashboard/page-header";
 import { useLiveTeam } from "@/components/ai-team/live-team";
 import { buttonVariants } from "@/components/ui/button";
-import { PROVIDERS } from "@/lib/agent-config";
+import { PROVIDERS, formatCents, formatMicros } from "@/lib/agent-config";
 import type { TeamMember } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 
@@ -59,12 +59,10 @@ export function TeamStatus({ teamHref, className }: { teamHref: string; classNam
           </li>
         ))}
       </ul>
-      <BudgetMeter
-        spentMicros={team.monthSpendMicros}
-        budgetCents={team.monthBudgetCents}
-        label="team budget this month"
-        className="mt-auto px-6 py-4"
-      />
+      <p className="mt-auto px-6 py-4 text-xs text-muted-foreground">
+        <span className="font-semibold text-foreground tabular-nums">{formatMicros(team.monthSpendMicros)}</span> spent this month
+        {team.monthlyCapCents !== null && ` of ${formatCents(team.monthlyCapCents)}`}
+      </p>
     </section>
   );
 }

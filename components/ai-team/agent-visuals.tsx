@@ -1,6 +1,6 @@
 import { AgentFace } from "@/components/ai-team/agent-face";
 import { AGENT_TONE_CLASS } from "@/components/dashboard/agent-avatar";
-import { MICROS_PER_USD, formatCents, formatMicros, type AgentKey, type AgentTone } from "@/lib/agent-config";
+import type { AgentKey, AgentTone } from "@/lib/agent-config";
 import type { AgentStatus } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 
@@ -8,7 +8,6 @@ export const AGENT_STATUS: Record<AgentStatus, { label: string; dot: string; hin
   ready: { label: "Ready", dot: "bg-success", hint: "Waiting for work" },
   working: { label: "Working", dot: "bg-brand-emphasis animate-pulse", hint: "Working on a card" },
   paused: { label: "Paused", dot: "bg-muted-foreground", hint: "Won't pick up new work" },
-  over_budget: { label: "Over budget", dot: "bg-error", hint: "Monthly budget used" },
 };
 
 const PORTRAIT_SIZE = {
@@ -60,57 +59,11 @@ export function AgentStatusBadge({ status, className }: { status: AgentStatus; c
     <span
       className={cn(
         "inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1 text-xs font-medium ring-1 ring-border/70",
-        status === "over_budget" && "bg-error/10 text-error ring-error/20",
         className
       )}
     >
       <span aria-hidden className={cn("size-1.5 rounded-full", meta.dot)} />
       {meta.label}
     </span>
-  );
-}
-
-/** Spend against budget: neutral until 75 %, warning until 100 %, error beyond. */
-export function BudgetMeter({
-  spentMicros,
-  budgetCents,
-  label,
-  className,
-}: {
-  spentMicros: number;
-  budgetCents: number;
-  label?: string;
-  className?: string;
-}) {
-  const budgetMicros = budgetCents * (MICROS_PER_USD / 100);
-  const ratio = budgetMicros > 0 ? spentMicros / budgetMicros : 0;
-  const percent = Math.min(100, ratio * 100);
-  // Any spend shows at least a sliver, so "used a little" never looks like "used nothing".
-  const width = spentMicros > 0 ? Math.max(percent, 1.5) : 0;
-  const fill = ratio >= 1 ? "bg-error" : ratio >= 0.75 ? "bg-warning" : "bg-brand-emphasis";
-
-  return (
-    <div className={cn("flex flex-col gap-2", className)}>
-      <div className="flex items-baseline justify-between gap-3 text-xs">
-        <span className="min-w-0 truncate text-muted-foreground">
-          <span className="font-semibold text-foreground tabular-nums">{formatMicros(spentMicros)}</span> of{" "}
-          <span className="tabular-nums">{formatCents(budgetCents)}</span>
-          {label && ` ${label}`}
-        </span>
-        <span className={cn("shrink-0 font-semibold tabular-nums", ratio >= 1 ? "text-error" : "text-muted-foreground")}>
-          {percent < 1 && spentMicros > 0 ? "<1" : Math.round(percent)}%
-        </span>
-      </div>
-      <div
-        role="progressbar"
-        aria-label="Budget used"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(percent)}
-        className="h-1.5 overflow-hidden rounded-full bg-muted"
-      >
-        <div className={cn("h-full rounded-full transition-[width] duration-500", fill)} style={{ width: `${width}%` }} />
-      </div>
-    </div>
   );
 }

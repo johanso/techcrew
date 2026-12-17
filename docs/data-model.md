@@ -91,6 +91,8 @@ erDiagram
         timestamp github_issues_synced_at
         boolean agent_auto_pickup
         text agent_merge_mode "manual | auto_low_risk | auto"
+        integer run_cost_cap_cents
+        integer monthly_cost_cap_cents
         boolean ai_auto_failover
         text_array ai_fallback_order
         boolean sandbox_enabled
@@ -222,6 +224,8 @@ A workspace is bound to **exactly one** GitHub repository, chosen at creation. O
 | `github_issues_synced_at` | timestamp | yes | Last successful issue sync, **minus 60 s** of overlap; passed to GitHub as `since`. `null` = never synced (the next sync imports all open issues). |
 | `agent_auto_pickup` | boolean | no | Default `false`. Settings → Agents: the analyst takes never-run Todo cards on its own. |
 | `agent_merge_mode` | text | no | Default `manual`. Settings → Agents → Merging (`MERGE_MODES`): `manual`, `auto_low_risk` (merge on their own only when the Lead's final risk is low) or `auto` (merge once approval, tests and CI pass). Backfilled from v0.1's `agent_auto_merge` (true → `auto`) by migration 0005; that column was dropped in 0007. Unknown values read as `manual`. |
+| `run_cost_cap_cents` | integer | no | Default `300` ($3). Settings → Spending limits: a card's run stops at this much API spend (`agent_runs.cost_micros`). Plan stages cost no money and ignore it. |
+| `monthly_cost_cap_cents` | integer | yes | Settings → Spending limits: the workspace's API spend this UTC month (`agent_activity.cost_micros`, all agents) at which runs stop and Run / auto pickup refuse. Null = no monthly cap. Migration 0025. |
 | `ai_fallback_order` | text[] | yes | Company ids (`PROVIDER_IDS`) in the order to try when one runs out of credit or of your Claude plan (Settings → AI → This workspace only). Null = OpenAI, Anthropic, OpenRouter. Read through `normalizeFallbackOrder`; companies it doesn't list follow in the built-in order. |
 | `ai_auto_failover` | boolean | no | Default `false`. Settings → AI providers: when a company runs out of credit mid-run and the other has a key, move the agents on it there and restart the stage. |
 | `sandbox_enabled` | boolean | no | Default `false`. Settings → Sandbox: the Developer and the Tester get the sandbox tools, the Developer `add_dependency` (migration 0009). |
@@ -331,7 +335,7 @@ One row per agent role per workspace. The six roles (`analyst`, `developer`, `re
 | `model` | text | no | | A model's route id from the model catalog (`claude-sonnet-5-5`, `gpt-6.1-terra`, `deepseek/…`): its company is the agent's company (AI Team → Configure). |
 | `provider_models` | jsonb | no | `{}` | The agent's model per provider (`{ openai, anthropic }`), so a provider switch and back restores it. |
 | `skills` | text[] | no | `{}` | Old per-agent permission ids (`permissions` in Drizzle; v0.1 name). **Unused** since the restructure (no permissions or Trust Score); kept so the dev database stays shared with older branches, dropped in a later migration. |
-| `monthly_budget_cents` | integer | no | | $1–$10,000. |
+| `monthly_budget_cents` | integer | no | | **Unused** since the restructure (replaced by the workspace's spending limits); new rows get `5000`. Dropped in a later migration. |
 | `max_turns` | integer | yes | | Model turns per pipeline stage (3–100). `null` = role default (`AGENT_ROLES[key].defaults.maxTurns`: analyst 12, developer 40, reviewer 15, security 15, lead 8, tester 12). |
 | `enabled` | boolean | no | `true` | Paused agents can't be Run; a running stage stops at its next turn. |
 | `trust_score` | integer | yes | | The old Trust Score (0–100). **Unused** since the restructure (no permissions or Trust Score); kept so the dev database stays shared with older branches, dropped in a later migration. |
@@ -522,11 +526,11 @@ month in UTC.
 | `id` | serial | no | | Primary key. |
 | `workspace_id` | integer | no | | → `workspaces.id`, cascade. |
 | `agent_id` | integer | no | | → `agents.id`, cascade. |
-| `kind` | text | no | | `AGENT_ACTIVITY_KINDS`: `joined`, `configured`, `paused`, `resumed`, `generated`, `scan`, `task_assigned`, `task_run` (one pipeline stage; its cost grows each turn), `pull_request` (opened / merged), `issue_filed` (merge follow-up), `memory` (a librarian run, on the Lead; its spend counts against the Lead's budget). |
+| `kind` | text | no | | `AGENT_ACTIVITY_KINDS`: `joined`, `configured`, `paused`, `resumed`, `generated`, `scan`, `task_assigned`, `task_run` (one pipeline stage; its cost grows each turn), `pull_request` (opened / merged), `issue_filed` (merge follow-up), `memory` (a librarian run, on the Lead; its spend counts toward the workspace's monthly cap). |
 | `title`, `detail` | text | no / yes | | Display text, written at event time. |
 | `cost_micros` | integer | no | `0` | Model spend in micro-dollars (1e-6 USD), from the provider's reported token usage. API spend only: a stage on the owner's plan adds nothing here. |
 | `billing` | text | no | `api` | `plan` when the stage ran (at least partly) on the owner's plan through a local CLI ([cli-agents.md](cli-agents.md)). |
-| `equivalent_micros` | integer | no | `0` | Plan stages: the API-equivalent cost the CLI reported. A reference only: never spend, never counted toward a budget. |
+| `equivalent_micros` | integer | no | `0` | Plan stages: the API-equivalent cost the CLI reported. A reference only: never spend, never counted toward a spending limit. |
 | `tokens` | integer | no | `0` | Plan stages: tokens used (input, output, cache). |
 | `task_id` | integer | yes | | → `tasks.id`, `SET NULL`. |
 | `created_at` | timestamp | no | `now()` | Indexed with `agent_id` and with `workspace_id`. |

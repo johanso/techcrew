@@ -25,7 +25,8 @@ import {
 } from "@/lib/sandbox/config";
 import { unavailableSentence } from "@/lib/sandbox/mode";
 import { previewsAvailable } from "@/lib/sandbox/preview";
-import { getOwnedWorkspace, updateAgentAutomation, updateAutoFailover, updateFallbackOrder, updateSandbox, updateVerifyCommands } from "@/lib/workspaces";
+import { parseCapCents } from "@/lib/spend-caps";
+import { getOwnedWorkspace, updateAgentAutomation, updateCostCaps, updateAutoFailover, updateFallbackOrder, updateSandbox, updateVerifyCommands } from "@/lib/workspaces";
 import { getGithubToken } from "@/lib/github";
 import { detectRepoVerifyCommands } from "@/lib/sandbox";
 import { hasVerifyCommands, parseVerifyCommands, type VerifyCommand } from "@/lib/verify-config";
@@ -356,6 +357,30 @@ export async function savePlanLimitAction(workspaceId: number, policy: unknown):
   await saveCliSettings(workspace.ownerId, "claude", { onLimit: policy });
   revalidatePath(`/dashboard/${workspaceId}/settings`);
   return { ok: true };
+}
+
+export type LimitsFormState = {
+  ok?: boolean;
+  message?: string;
+  errors?: Partial<Record<"runCap" | "monthlyCap", string>>;
+  savedAt?: number;
+};
+
+/** Settings → Spending limits: dollars in, cents stored. The monthly cap is optional (empty = none). */
+export async function saveLimitsAction(workspaceId: number, _prev: LimitsFormState, formData: FormData): Promise<LimitsFormState> {
+  const workspace = await authorize(workspaceId);
+  if (!workspace) return { message: "Workspace not found." };
+
+  const run = parseCapCents(formData.get("runCap"), { optional: false, label: "a limit per card run" });
+  const month = parseCapCents(formData.get("monthlyCap"), { optional: true, label: "a monthly limit" });
+  const errors: NonNullable<LimitsFormState["errors"]> = {};
+  if (!run.ok) errors.runCap = run.error;
+  if (!month.ok) errors.monthlyCap = month.error;
+  if (!run.ok || !month.ok || run.cents === null) return { errors };
+
+  await updateCostCaps(workspace.id, { runCostCapCents: run.cents, monthlyCostCapCents: month.cents });
+  revalidatePath(`/dashboard/${workspaceId}`, "layout");
+  return { ok: true, savedAt: Date.now() };
 }
 
 export type ChecksFormState = {

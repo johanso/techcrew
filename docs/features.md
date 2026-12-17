@@ -109,7 +109,7 @@ The header bell shows a count of unread notifications (9+ above nine) and opens 
 | Merged | Auto merge went through | Pull Requests |
 | Merge blocked | A conflict or failing build; says which follow-up card the Tester filed | Pull Requests |
 | Analyst needs info | The analyst asked a question instead of starting | The card's agent log (Answer the analyst) |
-| Agents stopped | A run failed (paused agent, budget, GitHub, out of turns, error) | The card's agent log |
+| Agents stopped | A run failed (paused agent, spending limit, GitHub, out of turns, error) | The card's agent log |
 | Out of credit | The provider refused for lack of credit and the run stopped | The board (switch and retry) |
 | Run interrupted | TechTeam stopped mid-run and the run was ended (`interrupted`); press Run to continue the same branch | The card's agent log |
 | Switched provider | Auto failover moved the agents on a company out of credit to the next one in your fallback order | Settings → AI providers |
@@ -117,6 +117,12 @@ The header bell shows a count of unread notifications (9+ above nine) and opens 
 Unread items are bold with a dot; opening one marks it read, and **Mark all as read** clears the count. The bell
 refreshes every 30 s while the tab is visible and whenever it opens. Notifications go to the workspace's owner only;
 there's no email yet.
+
+**System notifications.** The bell menu has **Notify me on this computer**: it asks the browser for permission and, once on
+(remembered in this browser's local storage), shows a system notification for a pull request ready, a question for you, a run
+that failed or stopped (a spending limit included) and out of credit. Only while the tab is hidden, never the same one twice,
+and with the bell's own short text, never code or keys. If the browser can't show them or you blocked them, the menu says so
+instead of offering the toggle.
 
 **Content panel** — a rounded panel with its own scroll; the header stays pinned inside it. Pages use
 `max-w-6xl`; the board opts out to use the full width.
@@ -142,10 +148,8 @@ own is a 404.
   first label (+N for the rest); on the right, where the card is (its agent run — "Reviewing…", "PR #5 ready to
   merge", "Analyst needs info", "Agents stopped" — else its column) and the due date (red when overdue, or "No due
   date"). On phones that column moves under the title. **View board** link. Empty state: "No open tasks".
-- **AI team** (right) — the six agents with their face, status dot and badge (Ready, Working, Paused, Over
-  budget), and what each is doing: the running stage ("Reviewing ACM-142"; Reviewer and Security can both be working) or "Active 1 hour ago" (last work on a
-  card; "No work yet" otherwise). Header: how many are working. Footer: the team's spend against its combined monthly
-  budget. **View team** link. Read-only (`getTeamOverview`): it never creates agents; roles without a row show their
+- **AI team** (right) — the six agents with their face, status dot and badge (Ready, Working, Paused), and what each is doing: the running stage ("Reviewing ACM-142"; Reviewer and Security can both be working) or "Active 1 hour ago" (last work on a
+  card; "No work yet" otherwise). Header: how many are working. Footer: the workspace's spend this month ("of $X" when a monthly limit is set). **View team** link. Read-only (`getTeamOverview`): it never creates agents; roles without a row show their
   defaults.
 - **Recent activity** — the six latest *work* events (cards created, Run, stages, pull requests, merges, follow-up
   issues), leaving out team setup; **View all** link. Empty state: "No activity yet".
@@ -292,7 +296,7 @@ card's drag area, so using them never starts a drag or opens the dialog.
   Analyst's avatar appears and the card shows "Queued for the agents". ▶ stays disabled (spinner) while the agents
   work. Run is refused when the agents are already on the card, when an agent's
   model has neither a provider key nor your plan on this computer (`AGENTS_SIMULATED=true` runs scripted agents
-  instead), while the Analyst is paused or over budget (the budget doesn't apply when it runs on your plan), or when the card has image references and the Analyst's or the Developer's model can't see
+  instead), while the Analyst is paused or the workspace reached its monthly limit (limits don't apply when it runs on your plan), or when the card has image references and the Analyst's or the Developer's model can't see
   images (the error links to the AI Team page).
 - **Stop agents** (while a run is active) cancels it between steps. The card is unassigned and stays in its column
   (back to Todo if it was still in Analysis); the branch and pull request, if any, are kept.
@@ -369,7 +373,7 @@ Review, so the board still has six columns:
   it still ends without a result but committed work, the pipeline carries on with that work marked unfinished; a
   Reviewer or Security that runs out of turns becomes a missing check for the Lead (minimum risk medium). The Analyst,
   the Lead and the Tester running out of turns stop the run. A rerun after a run that stopped with commits and no pull
-  request continues its branch. Pausing an agent or reaching its budget stops the run at its next turn.
+  request continues its branch. Pausing an agent or reaching a spending limit stops the run at its next turn.
 - **Tools come from the stage**, not from per-agent permissions (there are none): every agent lists, reads and
   searches files; the Developer writes, edits and deletes on the run's branch and merges the default branch into it;
   the Reviewer, Security, Lead and Tester get the branch diff and the checks. The environment adds the rest: with the
@@ -398,7 +402,7 @@ Review, so the board still has six columns:
   gets two read-only tools in every stage, `search_skill` and `read_skill`; always-loaded skills ride in the prompt.
 - **References** (see [Card references](#card-references)): on a card with references every agent gets
   `list_references` and `read_reference` in every stage; the Analyst's brief lists the ones to follow.
-- If one of the two parallel reviewers stops (paused, budget, error), the other stops at its next turn and the run
+- If one of the two parallel reviewers stops (paused, spending limit, error), the other stops at its next turn and the run
   ends with the first reason (one notification).
 - Each card shows its run: phase in progress ("Reviewing…", "Waiting for CI on PR #n…", "Approving…"), "Analyst needs info" + the question, "Agents stopped" + the reason,
   "PR #n ready to merge" or "Merged PR #n". The board re-reads itself every 10 s while any run is active (database only; GitHub is synced every minute).
@@ -412,18 +416,17 @@ Review, so the board still has six columns:
 
 `/dashboard/[workspaceId]/ai-team`. Every workspace gets six agents on first use: **Analyst** (requirements &
 planning), **Developer** (implementation), **Reviewer** (code review), **Security** (security review), **Lead**
-(approval & risk) and **Tester** (quality assurance), each with a face, written instructions, a model and a monthly budget. Workspaces created before Security and Lead existed get them the next time the page loads or a
+(approval & risk) and **Tester** (quality assurance), each with a face, written instructions, a model and a turn limit. Workspaces created before Security and Lead existed get them the next time the page loads or a
 card runs. Security and Lead never write: their stages read the repository, the diff and CI and post reviews.
 
-- **Stats** — Active agents (active/total, how many are working on cards or paused), Monthly spending (all agents, against the sum of their budgets).
+- **Stats** — Active agents (active/total, how many are working on cards or paused), Monthly spending (all agents together, "of $X limit" when the workspace has a monthly limit; amber at 75 %, red at 100 %).
 - **Agent cards** (three per row on wide screens) — the agent's face with a status dot, status (Ready, Working = a run
-  is in this agent's phase and its stage hasn't finished, Paused, Over budget), description; while working, a brand
+  is in this agent's phase and its stage hasn't finished, Paused), description; while working, a brand
   border, a ring on the face and a "Working on KEY" box with what it's doing ("The Developer is editing
-  src/styles.css."), live; model, *Skills · N*, open cards and a budget bar (turns warning at 75 %,
-  error at 100 %). Buttons: **Configure** and **View activity**.
+  src/styles.css."), live; model, *Skills · N*, open cards and what it spent this month. Buttons: **Configure** and **View activity**.
 - **Configure** (dialog) — Active/Paused switch, description, instructions (**Reset to default**; **Draft with AI**
   asks the AI (OpenAI, else Claude) for a description and instructions tailored to the repository's description, languages, topics and
-  README, what the agent's stage can do and the budget, plus an optional focus; **Undo** restores the previous text; nothing is
+  README, what the agent's stage can do, plus an optional focus; **Undo** restores the previous text; nothing is
   saved until **Save changes**),
   **Company** (OpenAI, Anthropic or OpenRouter; one without a key says *No key* and links to Settings) and **Model**
   (that company's **current models from the model catalog**, each with its price per 1M tokens in / out — or *Your
@@ -432,8 +435,8 @@ card runs. Security and Lead never write: their stages read the repository, the 
   picks the closest model of the same tier, so each agent can work on a different company. New models appear on their
   own after the daily refresh; an agent whose model is no longer offered keeps it, shown as *Older model* in the picker
   and *older* on its card, until you pick another) and
-  monthly budget (presets $25/$50/$100/$250). The side panel shows
-  **Spending** for the month (spent, budget bar, remaining, projection, reset date, breakdown: task runs, AI drafting,
+  max turns. Spending limits are the workspace's (Settings → Spending limits). The side panel shows
+  **Spending** for the month (spent, projection, reset date, breakdown: task runs, AI drafting,
   skill reviews) and **Skills** (only the skills this agent has on, with type, load and source badges and a switch
   that saves at once; one switched off stays listed until the dialog closes, so it can be switched back; **Add a
   skill** opens a search over the rest of the library, *Recommended* ones for the role first, up to 8 results; **Manage skills** → Settings → Agent skills). Saving logs exactly what changed.
@@ -691,6 +694,11 @@ This workspace:
   low risk: once tests and CI pass, if the Lead rated it low risk / Automatic: once approval, tests and CI pass). Both
   default to Manual; workspaces that merged automatically before v0.2 keep Automatic. A note explains that a blocked merge makes the Tester file a
   follow-up card.
+- **Spending limits** (`#limits`) — **Per card run** (default $3) and **Per month (optional)**, in dollars ($0.10 to $1,000;
+  empty = no monthly limit). Checked before every API model turn: a run that reaches its card limit stops with "This card
+  reached its $3.00 cap.", one that finds the workspace at its monthly limit stops with "This workspace reached its
+  monthly cap of $X." (both in the agent log, with the usual "Agents stopped" notification), and Run and auto pickup
+  refuse while the month's limit is reached. Stages on your Claude plan cost no money: only their max turns limit them.
 - **Checks** (`#checks`) — the ordered commands (name + one-line command, at most 10) agents run to prove a change works,
   prefilled from `package.json` scripts (typecheck, lint, tests, build) when the workspace is created; **Detect from
   repository** refills them. Automatic merge needs at least one: without checks the automatic options are disabled and a

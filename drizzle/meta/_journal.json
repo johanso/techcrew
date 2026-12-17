@@ -176,6 +176,13 @@
       "when": 1797506732217,
       "tag": "0024_goofy_queen_noir",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797507474786,
+      "tag": "0025_narrow_ultragirl",
+      "breakpoints": true
     }
   ]
 }

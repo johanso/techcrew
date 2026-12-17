@@ -66,7 +66,7 @@ export type GenerateAgentResult =
   | Failure;
 
 /**
- * Drafts a description and instructions with AI for the agent's stage and the dialog's budget. Nothing is saved
+ * Drafts a description and instructions with AI for the agent's stage stage. Nothing is saved
  * until the user saves the dialog, but the model cost is logged right away (it was spent).
  */
 export async function generateAgentAction(workspaceId: number, key: string, raw: unknown): Promise<GenerateAgentResult> {
@@ -76,7 +76,6 @@ export async function generateAgentAction(workspaceId: number, key: string, raw:
   if (!ai) return { ok: false, error: "Add an OpenAI, Anthropic or OpenRouter API key in Settings → AI providers to generate with AI." };
 
   const input = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  const budgetUsd = typeof input.monthlyBudgetUsd === "number" && Number.isFinite(input.monthlyBudgetUsd) ? input.monthlyBudgetUsd : 0;
   const focus = typeof input.focus === "string" ? input.focus.trim().slice(0, 300) : "";
 
   try {
@@ -84,7 +83,6 @@ export async function generateAgentAction(workspaceId: number, key: string, raw:
       ai,
       key: auth.key,
       workspace: auth.workspace,
-      monthlyBudgetCents: Math.round(Math.max(0, budgetUsd) * 100) || auth.agent.monthlyBudgetCents,
       focus,
     });
     await logAgentActivity({

@@ -83,12 +83,13 @@ import {
   checkAgentCanRun,
   getAgentRow,
   logAgentActivity,
-  monthSpendMicros,
+  workspaceMonthSpendMicros,
   startAgentActivity,
   moveAgentsToProvider,
   taskKeyPrefix,
   updateAgentActivity,
 } from "@/lib/agents";
+import { capProblem } from "@/lib/spend-caps";
 import { isAnthropicOutOfCredit } from "@/lib/anthropic";
 import { ciForRound, ciSummary, classifyCi, failingChecks, logExcerpt, type CiResult } from "@/lib/ci-gate";
 import {
@@ -848,7 +849,7 @@ ${bullets(prechecks.map((c) => `${c.passed ? "PASS" : "FAIL"} ${c.name}: ${c.det
 export type BeginResult = { ok: true; activityId: number; maxTurns: number } | { ok: false };
 
 /**
- * Hands the card to the stage's agent: checks the agent may work (enabled, under budget),
+ * Hands the card to the stage's agent: checks the agent may work (enabled, workspace under its monthly cap),
  * moves the card to the phase's column and opens the stage's activity row. Ends the run when it can't proceed.
  * In a parallel phase only its first agent moves and holds the card, so the assignee doesn't flip.
  */
@@ -861,7 +862,7 @@ export async function beginStage(runId: number, stage: AgentStage): Promise<Begi
     return { ok: false };
   }
   const { agent: key, phase } = STAGE_META[stage];
-  // A stage on the owner's plan spends nothing: the budget doesn't hold it back.
+  // A stage on the owner's plan spends no money: the monthly cap doesn't hold it back.
   const allowed = await checkAgentCanRun(ctx.workspace.id, key, { onPlan: await agentOnPlan(ctx.workspace, key) });
   if (!allowed.ok) {
     await stopRun(runId, allowed.error, null, "failed", null, stage);
@@ -899,7 +900,7 @@ async function agentRoute(workspace: RouteWorkspace, row: AgentRow | null, key: 
   return { model, resolved: resolveRoute({ model, label: catalogLabel(catalog, model), hasKey: provider ? providers[provider] : false, cli, forceApi }) };
 }
 
-/** Whether an agent's next stage would take the owner's plan on this computer (its budget then doesn't apply). */
+/** Whether an agent's next stage would take the owner's plan on this computer (the monthly cap then doesn't apply). */
 export async function agentOnPlan(workspace: RouteWorkspace, key: AgentKey) {
   const row = await getAgentRow(workspace.id, key);
   const { resolved } = await agentRoute(workspace, row, key, keyStatus(await getAIKeys(workspace.id)));
@@ -1027,7 +1028,7 @@ type StageTurnInput = {
 async function stageSetup(ctx: RunContext, row: AgentRow, stage: AgentStage, runId: number, model: AgentModelId, token: string) {
   // A model the catalog doesn't know gets notes instead of images.
   const vision = Boolean((await catalogModel(model))?.vision);
-  // Read every turn, like pause and budget: switching a skill on or off applies from the agent's next turn.
+  // Read every turn, like pause and the caps: switching a skill on or off applies from the agent's next turn.
   const skills = await getAgentSkills(row.id);
   // The card's references, read every turn too: one removed mid-run is gone from the next turn.
   const references = await getAgentReferences(ctx.task.id);
@@ -1084,8 +1085,8 @@ function stageImageLoader(ctx: RunContext, runId: number): ImageLoader {
 }
 
 /**
- * One turn of a stage (one model turn on the API, one chunk of turns on a local CLI). Re-checks pause and budget every
- * turn, so a change on the AI Team page applies mid-stage. The route (plan or API key) is resolved when the stage starts
+ * One turn of a stage (one model turn on the API, one chunk of turns on a local CLI). Re-checks pause and the spending
+ * caps every turn, so a change on the AI Team page or in Settings applies mid-stage. The route (plan or API key) is resolved when the stage starts
  * and pinned in the state, like the model.
  */
 export async function runStageTurn<S extends AgentStage>(input: StageTurnInput & { stage: S }): Promise<TurnStepResult<S>> {
@@ -1117,9 +1118,15 @@ export async function runStageTurn<S extends AgentStage>(input: StageTurnInput &
     // The plan is on but couldn't carry this stage: the agent log says why it took the API key.
     if (chosen.resolved.note) await logRoute(input.runId, input.stage, ctx.run.reworkRounds, 0, model, chosen.resolved.note);
   }
-  // Only API spend counts toward the budget; a stage on the owner's plan spends nothing.
-  if (route === "api" && (await monthSpendMicros(row.id)) >= row.monthlyBudgetCents * 10_000) {
-    return { kind: "stopped", reason: `${AGENT_ROLES[key].name} reached this month's budget.` };
+  // Only API spend counts toward the caps; a stage on the owner's plan spends no money (max turns is its brake).
+  if (route === "api") {
+    const capped = capProblem({
+      runSpentMicros: ctx.run.costMicros,
+      monthSpentMicros: await workspaceMonthSpendMicros(ctx.workspace.id),
+      runCapCents: ctx.workspace.runCostCapCents,
+      monthlyCapCents: ctx.workspace.monthlyCostCapCents,
+    });
+    if (capped) return { kind: "stopped", reason: capped.message };
   }
 
   const token = await requireToken(ctx.workspace.ownerId);

@@ -24,8 +24,8 @@ export const agentAutoPickup = inngest.createFunction(
     const runs = await step.run("start-runs", async () => {
       const started: AgentTaskRunData[] = [];
       for (const pick of await findAutoPickupCandidates()) {
-        // Paused or over-budget analysts skip their turn; the card waits for the next tick. On the owner's plan (this
-        // computer) the budget doesn't apply.
+        // Paused analysts, or a workspace at its monthly cap, skip their turn; the card waits for the next tick. On the
+        // owner's plan (this computer) the cap doesn't apply.
         const [owner] = await db.select({ ownerId: workspaces.ownerId }).from(workspaces).where(eq(workspaces.id, pick.workspaceId));
         if (!owner) continue;
         const onPlan = await agentOnPlan({ id: pick.workspaceId, ownerId: owner.ownerId }, "analyst");

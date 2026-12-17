@@ -8,12 +8,16 @@ heading. See [Releasing](docs/roadmap.md#releasing).
 
 ## [Unreleased]
 
+### Changed
+- **Two spending limits per workspace instead of six agent budgets.** Settings → Spending limits (`#limits`) sets the cost of one card's run (default $3) and an optional monthly limit. A run stops when it reaches either (the agent log says "This card reached its $3.00 cap." or "This workspace reached its monthly cap of $X."), and Run and auto pickup refuse while the month's limit is reached. Runs on your Claude plan are limited by turns, not money. The per-agent budget field, budget bars and "Over budget" status are gone; AI Team's Monthly spending tile shows the workspace total and, when set, "of $X". New columns `workspaces.run_cost_cap_cents` and `monthly_cost_cap_cents` (migration 0025); `agents.monthly_budget_cents` is unused and will be dropped later.
+
 ### Removed
 - **The `cn` npm package and the S3 importer.** The shadcn primitives import `cn` from `@/lib/utils`; `npm run storage:import-s3`,
   `npm run backup -- --with-s3` and `@aws-sdk/client-s3` are gone (the one-time migration from the hosted version is over;
   `npm run doctor` still warns about leftover `S3_*` variables in `.env`).
 
 ### Added
+- **System notifications.** The bell menu has **Notify me on this computer**: with the browser's permission, a pull request ready, a question for you, a failed or stopped run (spending limits included) and out of credit also show as a system notification while the tab is hidden, once each.
 - **Checks**: Settings → Checks holds the commands agents run to prove a change works (typecheck, lint, tests, build), prefilled from the repository's `package.json` when you create a workspace and editable, with **Detect from repository**. Automatic merge now needs at least one check: the automatic options are disabled until you add some, the server refuses them, and a pull request in an automatic workspace without checks waits for you. The Get started checklist gains "Tell agents how to check the project works". New column `workspaces.verify_commands` (migration 0024). Agents don't run the checks yet.
 - **The Brain, part A (foundation)**: a **Brain** page where you keep the notes your agents read before they work.
   Project notes live as files in the repository (`.techteam/memory/conventions.md`, the always-loaded core, and

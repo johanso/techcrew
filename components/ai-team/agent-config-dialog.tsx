@@ -20,9 +20,6 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   AGENT_ROLES,
-  BUDGET_MAX_USD,
-  BUDGET_MIN_USD,
-  BUDGET_PRESETS_USD,
   DESCRIPTION_MAX,
   INSTRUCTIONS_MAX,
   PROVIDER_IDS,
@@ -139,20 +136,16 @@ function ConfigForm({
   const models = pickerModels(catalog, provider, agent.model);
   const selected = findModel(catalog, model) ?? unknownModel(model);
   const onPlan = Boolean(plans[provider]);
-  const [budget, setBudget] = useState(String(agent.monthlyBudgetCents / 100));
   const [maxTurns, setMaxTurns] = useState(String(agent.maxTurns));
   const [errors, setErrors] = useState<Partial<Record<AgentConfigField, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
 
-  const budgetUsd = Number(budget);
-  const budgetCents = Number.isFinite(budgetUsd) && budgetUsd > 0 ? Math.round(budgetUsd * 100) : agent.monthlyBudgetCents;
   const dirty =
     enabled !== agent.enabled ||
     description.trim() !== agent.description ||
     instructions.trim() !== agent.instructions ||
     model !== agent.model ||
-    budgetCents !== agent.monthlyBudgetCents ||
     Number(maxTurns) !== agent.maxTurns;
 
   const clearError = (field: AgentConfigField) => setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
@@ -166,7 +159,6 @@ function ConfigForm({
         description,
         instructions,
         model,
-        monthlyBudgetUsd: budget.trim() === "" ? Number.NaN : budgetUsd,
         maxTurns: maxTurns.trim() === "" ? Number.NaN : Number(maxTurns),
       });
       if (result.ok) return onSaved();
@@ -235,7 +227,6 @@ function ConfigForm({
             aiEnabled={aiEnabled}
             instructions={instructions}
             description={description}
-            budgetUsd={budgetCents / 100}
             error={errors.instructions}
             onChange={(next) => {
               if (next.instructions !== undefined) setInstructions(next.instructions);
@@ -355,56 +346,6 @@ function ConfigForm({
               <FieldError>{errors.model}</FieldError>
             </Field>
 
-            {/* On the owner's plan there's no API spend to cap: the budget stays saved and applies when the agent runs on a key. */}
-            {onPlan ? (
-              <p className="rounded-lg bg-brand/5 px-3 py-2.5 text-sm text-muted-foreground ring-1 ring-brand/20">
-                Runs on your plan on this computer: no API spend, so no monthly budget. If it runs on an API key (another
-                computer, or after your plan runs out), the saved budget applies again.
-              </p>
-            ) : (
-              <Field data-invalid={!!errors.budget}>
-                <FieldLabel htmlFor="agent-budget">Monthly budget</FieldLabel>
-                <InputGroup className="h-10">
-                  <InputGroupAddon>$</InputGroupAddon>
-                  <InputGroupInput
-                    id="agent-budget"
-                    type="number"
-                    inputMode="decimal"
-                    min={BUDGET_MIN_USD}
-                    max={BUDGET_MAX_USD}
-                    step="1"
-                    value={budget}
-                    onChange={(event) => {
-                      setBudget(event.target.value);
-                      clearError("budget");
-                    }}
-                    aria-invalid={!!errors.budget}
-                    className="tabular-nums"
-                  />
-                  <InputGroupAddon align="inline-end">/ month</InputGroupAddon>
-                </InputGroup>
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Budget presets">
-                  {BUDGET_PRESETS_USD.map((preset) => (
-                    <Button
-                      key={preset}
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      aria-pressed={budgetUsd === preset}
-                      onClick={() => {
-                        setBudget(String(preset));
-                        clearError("budget");
-                      }}
-                      className={cn("tabular-nums", budgetUsd === preset && "border-brand/40 bg-brand/5 text-brand-emphasis")}
-                    >
-                      ${preset}
-                    </Button>
-                  ))}
-                </div>
-                <FieldError>{errors.budget}</FieldError>
-              </Field>
-            )}
-
             <Field data-invalid={!!errors.maxTurns}>
               <FieldLabel htmlFor="agent-max-turns">Max turns per stage</FieldLabel>
               <InputGroup className="h-10">
@@ -435,7 +376,7 @@ function ConfigForm({
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4 border-t border-border/70 bg-canvas px-5 py-6 lg:border-t-0 lg:border-l">
-          <SpendingPanel spend={agent.spend} budgetCents={budgetCents} onPlan={onPlan} />
+          <SpendingPanel spend={agent.spend} onPlan={onPlan} />
           <SkillsPanel agent={agent} skills={skills} workspaceId={workspaceId} />
         </aside>
       </div>
@@ -466,7 +407,6 @@ function InstructionsField({
   aiEnabled,
   instructions,
   description,
-  budgetUsd,
   error,
   onChange,
   onReset,
@@ -477,7 +417,6 @@ function InstructionsField({
   aiEnabled: boolean;
   instructions: string;
   description: string;
-  budgetUsd: number;
   error?: string;
   onChange: (next: { instructions?: string; description?: string }) => void;
   onReset: () => void;
@@ -492,7 +431,7 @@ function InstructionsField({
   const generate = () => {
     setDraftError(null);
     startGenerating(async () => {
-      const result = await generateAgentAction(workspaceId, agent.id, { monthlyBudgetUsd: budgetUsd, focus });
+      const result = await generateAgentAction(workspaceId, agent.id, { focus });
       if (!result.ok) return setDraftError(result.error);
       setDraft({ costMicros: result.costMicros, repoAware: result.repoAware, previous: { instructions, description } });
       onChange({ instructions: result.instructions, description: result.description });
@@ -538,7 +477,7 @@ function InstructionsField({
             <SparklesIcon className="mt-0.5 size-4 shrink-0 text-brand-emphasis" />
             <p className="text-xs text-muted-foreground">
               AI writes a description and instructions for the <span className="font-semibold text-foreground">{agent.name}</span>,
-              tailored to <span className="font-semibold text-foreground">{repoFullName}</span> and the budget below. Nothing is
+              tailored to <span className="font-semibold text-foreground">{repoFullName}</span>. Nothing is
               saved until you review it and click Save.
             </p>
           </div>

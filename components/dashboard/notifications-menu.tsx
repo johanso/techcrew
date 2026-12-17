@@ -30,6 +30,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useSystemNotifications } from "@/hooks/use-system-notifications";
 import type { NotificationKind, NotificationList, NotificationView } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 
@@ -93,18 +94,21 @@ export function NotificationsMenu({
   className: string;
 }) {
   const [list, setList] = useState(initial);
+  const system = useSystemNotifications(list.items);
+  // A hidden tab still polls when system notifications are on: that is when they are for.
+  const pollHidden = system.active;
 
   const refresh = () => refreshFor(workspaceId, setList);
 
   useEffect(() => {
-    const tick = () => document.visibilityState === "visible" && void refreshFor(workspaceId, setList);
+    const tick = () => (pollHidden || document.visibilityState === "visible") && void refreshFor(workspaceId, setList);
     const timer = setInterval(tick, POLL_MS);
     document.addEventListener("visibilitychange", tick);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [workspaceId]);
+  }, [workspaceId, pollHidden]);
 
   const markRead = (ids?: number[]) => {
     setList((prev) => {
@@ -139,6 +143,23 @@ export function NotificationsMenu({
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        {!system.pending && (
+          <>
+            {system.unsupported ? (
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">{system.unsupported}</p>
+            ) : (
+              <div className="flex items-center justify-between gap-3 px-2 py-1.5">
+                <span className="text-xs text-muted-foreground">
+                  {system.active ? "System notifications are on for this computer." : "Get a system notification when a card needs you."}
+                </span>
+                <Button variant="outline" size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={system.active ? system.disable : () => void system.enable()}>
+                  {system.active ? "Turn off" : "Notify me on this computer"}
+                </Button>
+              </div>
+            )}
+            <DropdownMenuSeparator />
+          </>
+        )}
         {list.items.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
             <span className="icon-tile mb-1 rounded-full text-brand-emphasis">

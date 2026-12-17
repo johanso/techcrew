@@ -119,7 +119,7 @@ app/
                           Claude Code switch, sign-in, confirmed account, plan-limit choice — then API keys for every
                           project, then Models (updated when, Refresh models), then "This workspace only": automatic
                           switch + fallback order), API spending
-                          and plan usage this month across projects (#usage). This workspace: workspace (#workspace), agent automation (#agents), Checks (#checks: the verify commands), Sandbox
+                          and plan usage this month across projects (#usage). This workspace: workspace (#workspace), agent automation (#agents), Spending limits (#limits: the cap per card run and the monthly cap), Checks (#checks: the verify commands), Sandbox
                           (#sandbox; one line with the reason and the fix when the sandbox can't run) and an Agent skills card (#skills) linking to
                           skills/page.tsx (the library on its own page). actions.ts: automation, saveSandboxAction /
                           checkSandboxAction (Test the sandbox),
@@ -145,7 +145,7 @@ components/
   activity/               activity-timeline (Activity page: events grouped by day, Show older).
   metrics/                metrics-view (Metrics page markup: period tabs, stat tiles, bar lists, recent runs), bar-list
                           (ranked one-hue bars with printed values).
-  settings/               agent-automation-form (task pickup + merge mode), checks-form (Settings → Checks: label + command rows, Detect from repository), auto-failover-toggle, cli-plan-settings (Plans on
+  settings/               agent-automation-form (task pickup + merge mode), spending-limits-form (Settings → Spending limits: two dollar fields), checks-form (Settings → Checks: label + command rows, Detect from repository), auto-failover-toggle, cli-plan-settings (Plans on
                           this computer: Claude Code),
                           provider-key-form
                           (account or workspace scope; masked key + show/hide), model-catalog-status (Models updated ·
@@ -157,8 +157,7 @@ components/
                           cards shared by the settings forms).
   ai-team/                AI Team: ai-team-view (page markup), agent-roster (cards + open overlay state), agent-card
                           (live working state), agent-config-dialog (form + Draft with AI),
-                          spending-panel, skills-panel (only the agent's skills with switches + "Add a skill" search, setAgentSkillAction), agent-activity-sheet, agent-visuals (AgentPortrait, AgentStatusBadge,
-                          BudgetMeter), agent-face (the face image + initial fallback), live-process (the six steps of each
+                          spending-panel, skills-panel (only the agent's skills with switches + "Add a skill" search, setAgentSkillAction), agent-activity-sheet, agent-visuals (AgentPortrait, AgentStatusBadge), agent-face (the face image + initial fallback), live-process (the six steps of each
                           card in flight), live-team (LiveTeamProvider + useLiveTeam: one poll of getTeamStatusAction; also
                           keeps the Overview's AI team card live).
   skills/                 Agent skills UI: skill-library (Settings → Agent skills page: search + agent filter, list,
@@ -179,13 +178,13 @@ components/
                           agent-avatar (AgentAvatar, UserInitial, AGENT_TONE_CLASS), activity-kind (ACTIVITY_KIND,
                           ActivityAvatar).
                           Dashboard shell: app-sidebar, workspace-switcher, user-menu (header avatar only), dashboard-header,
-                          notifications-menu (the bell),
+                          notifications-menu (the bell, with "Notify me on this computer" through hooks/use-system-notifications.ts; the pure rules are lib/system-notifications.ts),
                           nav.ts (sidebar sections — server-safe), use-dashboard-section.ts (client hook),
                           page-header (PageHeader, SurfaceHeader, DetailGrid), stat-tile, section-empty (SectionEmpty, SurfaceEmpty),
                           overview-view (Overview markup; the page only loads data).
   app-header.tsx          Signed-in top bar.
   brand.tsx               Product mark.
-hooks/                    Client hooks (use-field-errors, use-mobile).
+hooks/                    Client hooks (use-field-errors, use-mobile, use-system-notifications).
 lib/                      Server logic. Files that touch secrets/DB start with `import "server-only"`.
   session.ts              Stateless sessions: seal/unseal (`<payload>.<expiresAtMs>.<hmac>`), signSession / verifySession,
                           startSession / clearSessionCookie / getSessionUserId, sealed short-lived cookies
@@ -213,6 +212,7 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   overview.ts             getOverviewData(): stats + upcoming tasks from getBoardData, recent work activity.
   activity.ts             getActivityFeed(): agent_activity + cards people created + task_events, newest first;
                           WORK_ACTIVITY_KINDS.
+  spend-caps.ts           Pure, client-safe: capProblem (run cap, monthly cap), monthCapRefusal, parseCapCents. Tested.
   agent-config.ts         AI Team vocabulary shared by server + client: roles + defaults (a tier per role; roleDefaultModel),
                           PROVIDER_IDS / PROVIDERS, AgentModelId (a string: models are catalog data),
                           agentModelFor, fallbackProvider, limits.
@@ -344,7 +344,7 @@ lib/                      Server logic. Files that touch secrets/DB start with `
                           getEndedStages / getWorkingAgents (who works now, two in review), placeTask (moves +
                           assigns a card for the pipeline), releaseTask, replaceWaitingRuns (rerun), findAutoPickupCandidates;
                           agent log: saveRunSteps, saveStageEnd, getTaskRunLog.
-  agent-pipeline.ts       Stage work: prompts (+ skills block), beginStage / runStageTurn (pause, budget and skills read
+  agent-pipeline.ts       Stage work: prompts (+ skills block), beginStage / runStageTurn (pause, spending caps and skills read
                           every turn),
                           branch, PR, review/security/approval/test recording (+ deterministic pre-checks and risk
                           floor), needs-info + answerAnalyst
@@ -658,7 +658,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   the sortable wrapper (the card is only the drag *activator*), so they never start a drag or open the dialog.
   - **Run** (`runCardAction`) creates an `agent_runs` row, queues `agent/task.run` with its `runId`, then moves the card
     to Analysis assigned to the analyst; if queuing fails the run is marked failed and nothing moves. Refused while a
-    run is active, when an agent's model has no provider key (`pipelineModelProblem`), or when the analyst is paused/over budget. Locally: `npm run dev` starts the Inngest Dev Server too.
+    run is active, when an agent's model has no provider key (`pipelineModelProblem`), or when the analyst is paused or the workspace reached its monthly cap. Locally: `npm run dev` starts the Inngest Dev Server too.
   - **Stop agents** (`stopCardAction`) marks the run cancelled, sends `agent/task.cancel` and unassigns the card (also
     while it waits for the owner's plan to reset: the card then says "Waiting for your Claude plan · resets …").
   - Cards show their latest run with `AgentRunStatus`; ▶ is disabled while it is queued/running, and the board re-reads
@@ -729,14 +729,19 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
   Agents are rows in `agents`, one per role key (analyst, developer, reviewer, security, lead, tester), created on first
   use by `ensureDefaultAgents` (Run and the page both call it; it adds new roles to existing workspaces). Identity (name,
   role, tone, face) is fixed per key in `AGENT_ROLES` and `public/agents/<key>.webp`; users configure description,
-  instructions, model, budget, max turns, skills and active/paused. What an agent can do comes from its stage, not
+  instructions, model, max turns, skills and active/paused. What an agent can do comes from its stage, not
   from a per-agent setting (see "Tools come from the stage" below). Rules:
   - **Faces**: every agent shows through `AgentPortrait` (sizes xs–lg, status dot, `working` ring) or `AgentAvatar`
     (small, labeled), both on `AgentFace`: a plain `<img>` with the tinted initial as fallback. `alt` is empty when the
     name is shown next to it. A new role needs its `public/agents/<key>.webp` and a tone (tokens only: `AGENT_TONE_CLASS`).
   - **Spend** lives in `agent_activity.cost_micros` (micro-dollars). Monthly = calendar month in **UTC**; format
     reset dates in UTC. Every model call logs its real cost (`responseCostMicros` / `messageCostMicros`) even if the result isn't saved.
-  - **Run** refuses when the analyst is paused or over budget (`checkAgentCanRun`) and logs `task_assigned`.
+  - **Spending limits** (`lib/spend-caps.ts`, Settings → `#limits`, `workspaces.run_cost_cap_cents` default $3 and `monthly_cost_cap_cents`
+    null = none): there is no per-agent budget (`agents.monthly_budget_cents` is unused). `runStageTurn` checks `capProblem` before every API
+    turn (the run's `agent_runs.cost_micros`, then the workspace's UTC month in `agent_activity.cost_micros`, `workspaceMonthSpendMicros`) and
+    stops through `stopRun` with its message, so the agent log and the "Agents stopped" notification carry the reason. Plan-route stages
+    (`billing = 'plan'`) are not money and keep only their max turns. Money limits are parsed by `parseCapCents` (dollars, $0.10–$1,000).
+  - **Run** refuses when the analyst is paused or the workspace reached its monthly cap (`checkAgentCanRun`; auto pickup skips it) and logs `task_assigned`.
     attacker-written.
   - **Max turns** (`agents.max_turns`, null = role default from `AGENT_ROLES`) caps model turns per pipeline stage.
   - **Working** status = a `running` run is in that agent's phase and its stage hasn't ended this round
@@ -879,7 +884,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     the result in `agent_runs.cli_results`). Claude Code always runs with TechTeam's own `CLAUDE_CONFIG_DIR`, the
     isolation flags of `claudeChunkArgs` and `childEnv` (allowlist): never the owner's normal login, settings, MCP
     servers or hooks, never the parent's env, never a secret on argv. Plan usage goes to `agent_activity.tokens` /
-    `equivalent_micros` (`billing = 'plan'`), never `cost_micros`; budgets don't apply to plan stages. The plan running
+    `equivalent_micros` (`billing = 'plan'`), never `cost_micros`; spending limits don't apply to plan stages. The plan running
     out follows the owner's choice (`planLimitAction`: wait and resume the session with `step.sleepUntil` and
     `agent_runs.waiting`, restart on the API key, or auto failover), else `failure.kind = "plan_limit"`. One run in
     flight per card (unique partial index): handle `createRun` returning null.
@@ -907,7 +912,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     routes with `OPENROUTER_ROUTING` (never send code to hosts that keep data), ends with a last-turn user message
     (many hosts reject forced tools) and re-checks the finish call (`parseFinishArguments`: hosts don't all enforce
     strict schemas). Its cost is `usage.cost` as reported.
-  - Pause and budget are re-checked every turn; each turn adds its cost to the stage's `task_run` activity row and to
+  - Pause and the spending caps are re-checked every turn; each turn adds its cost to the stage's `task_run` activity row and to
     `agent_runs.cost_micros`.
   - **The Lead decides**: its `request_changes` (or test `fail`) → back to the Developer on the same branch/PR, at most
     `MAX_REWORK_ROUNDS`. The Reviewer's verdict and Security's report feed the Lead; neither sends work back on its own.
