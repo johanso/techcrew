@@ -691,6 +691,10 @@ This workspace:
   low risk: once tests and CI pass, if the Lead rated it low risk / Automatic: once approval, tests and CI pass). Both
   default to Manual; workspaces that merged automatically before v0.2 keep Automatic. A note explains that a blocked merge makes the Tester file a
   follow-up card.
+- **Checks** (`#checks`) — the ordered commands (name + one-line command, at most 10) agents run to prove a change works,
+  prefilled from `package.json` scripts (typecheck, lint, tests, build) when the workspace is created; **Detect from
+  repository** refills them. Automatic merge needs at least one: without checks the automatic options are disabled and a
+  pull request waits for you. The Get started checklist has a step for it.
 - **Sandbox** (`#sandbox`) — **Let agents run code in the sandbox** (off by default; needs a sandbox host) and the
   **install / test / build** commands, prefilled from `package.json`. **Test the sandbox** runs them on the default
   branch and shows the result. Without a sandbox host the section is one line ("Not set up on this computer…"): no

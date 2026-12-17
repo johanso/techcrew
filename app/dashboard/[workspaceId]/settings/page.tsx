@@ -3,12 +3,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { after } from "next/server";
 import { format, formatDistanceToNowStrict } from "date-fns";
-import { ArrowRightIcon, BotIcon, ContainerIcon, ExternalLinkIcon, KeyRoundIcon, LibraryBigIcon, LogOutIcon } from "lucide-react";
+import { ArrowRightIcon, BotIcon, ListChecksIcon, ContainerIcon, ExternalLinkIcon, KeyRoundIcon, LibraryBigIcon, LogOutIcon } from "lucide-react";
 
 import { signOut } from "@/app/(auth)/actions";
 import { dashboardHref } from "@/components/dashboard/nav";
 import { DetailGrid, PageHeader, SurfaceHeader } from "@/components/dashboard/page-header";
 import { AccountSpendCard } from "@/components/settings/account-spend";
+import { ChecksForm } from "@/components/settings/checks-form";
 import { AgentAutomationForm } from "@/components/settings/agent-automation-form";
 import { AutoFailoverToggle } from "@/components/settings/auto-failover-toggle";
 import { ClaudePlanSettings } from "@/components/settings/cli-plan-settings";
@@ -29,6 +30,7 @@ import { getClaudePlanView } from "@/lib/cli/plan-view";
 import { getGithubAccount } from "@/lib/github";
 import { getModelCatalog, refreshModelCatalogIfStale } from "@/lib/model-catalog";
 import { reconnectHref } from "@/lib/safe-redirect";
+import { hasVerifyCommands, verifyCommandsOf } from "@/lib/verify-config";
 import { cn, initials } from "@/lib/utils";
 import { getDashboardContext, listWorkspaces } from "@/lib/workspaces";
 
@@ -208,7 +210,21 @@ export default async function SettingsPage({ params }: PageProps<"/dashboard/[wo
           description="How cards reach your AI team and what happens when their pull requests are ready."
           actions={<span className="eyebrow text-muted-foreground">Agents</span>}
         />
-        <AgentAutomationForm workspaceId={workspace.id} autoPickup={workspace.agentAutoPickup} mergeMode={parseMergeMode(workspace.agentMergeMode)} />
+        <AgentAutomationForm workspaceId={workspace.id} autoPickup={workspace.agentAutoPickup} mergeMode={parseMergeMode(workspace.agentMergeMode)} hasChecks={hasVerifyCommands(workspace.verifyCommands)} />
+      </section>
+
+      <section id="checks" className="surface scroll-mt-24">
+        <SurfaceHeader
+          icon={
+            <span className="icon-tile text-brand-emphasis">
+              <ListChecksIcon />
+            </span>
+          }
+          title="Checks"
+          description="Agents run these to prove a change works. Automatic merge needs at least one."
+          actions={<span className="eyebrow text-muted-foreground">Verification</span>}
+        />
+        <ChecksForm workspaceId={workspace.id} saved={verifyCommandsOf(workspace.verifyCommands) ?? []} />
       </section>
 
       <section id="sandbox" className="surface scroll-mt-24">

@@ -316,8 +316,12 @@ export function parseMergeMode(value: unknown): MergeMode {
   return isMergeMode(value) ? value : "manual";
 }
 
-/** Whether an approved, tested pull request merges on its own or waits for the owner. */
-export function mergeDecision(mode: MergeMode, risk: RiskLevel): "auto" | "wait" {
+/**
+ * Whether an approved, tested pull request merges on its own or waits for the owner. Automatic modes also need the
+ * workspace to have verify commands (Settings → Checks): nothing may merge on its own with nothing run to check it.
+ */
+export function mergeDecision(mode: MergeMode, risk: RiskLevel, options: { hasVerifyCommands: boolean }): "auto" | "wait" {
+  if (!options.hasVerifyCommands) return "wait";
   if (mode === "auto") return "auto";
   if (mode === "auto_low_risk" && risk === "low") return "auto";
   return "wait";

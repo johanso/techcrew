@@ -25,7 +25,10 @@ import {
 } from "@/lib/sandbox/config";
 import { unavailableSentence } from "@/lib/sandbox/mode";
 import { previewsAvailable } from "@/lib/sandbox/preview";
-import { getOwnedWorkspace, updateAgentAutomation, updateAutoFailover, updateFallbackOrder, updateSandbox } from "@/lib/workspaces";
+import { getOwnedWorkspace, updateAgentAutomation, updateAutoFailover, updateFallbackOrder, updateSandbox, updateVerifyCommands } from "@/lib/workspaces";
+import { getGithubToken } from "@/lib/github";
+import { detectRepoVerifyCommands } from "@/lib/sandbox";
+import { hasVerifyCommands, parseVerifyCommands, type VerifyCommand } from "@/lib/verify-config";
 
 export type AutomationFormState = { ok?: boolean; message?: string; savedAt?: number };
 
@@ -52,6 +55,10 @@ export async function saveAutomationAction(workspaceId: number, _prev: Automatio
   const pickup = formData.get("pickup");
   const merge = formData.get("merge");
   if (!isPickupMode(pickup) || !isMergeMode(merge)) return { message: "Choose an option for task pickup and for merging." };
+
+  if (merge !== "manual" && !hasVerifyCommands(workspace.verifyCommands)) {
+    return { message: "Automatic merge needs at least one check. Add checks first, or choose manual merging." };
+  }
 
   await updateAgentAutomation(workspace.id, { agentAutoPickup: pickup === "auto", agentMergeMode: merge });
   revalidatePath(`/dashboard/${workspaceId}/settings`);
@@ -349,4 +356,49 @@ export async function savePlanLimitAction(workspaceId: number, policy: unknown):
   await saveCliSettings(workspace.ownerId, "claude", { onLimit: policy });
   revalidatePath(`/dashboard/${workspaceId}/settings`);
   return { ok: true };
+}
+
+export type ChecksFormState = {
+  ok?: boolean;
+  message?: string;
+  /** Keyed `label-<row>` / `command-<row>`, the field names of the form. */
+  errors?: Partial<Record<string, string>>;
+  savedAt?: number;
+};
+
+/** Settings → Checks: the ordered commands agents run to prove a change works. */
+export async function saveChecksAction(workspaceId: number, _prev: ChecksFormState, formData: FormData): Promise<ChecksFormState> {
+  const workspace = await authorize(workspaceId);
+  if (!workspace) return { message: "Workspace not found." };
+
+  const labels = formData.getAll("label");
+  const commands = formData.getAll("command");
+  const rows = commands.map((command, index) => ({ label: labels[index], command }));
+  const parsed = parseVerifyCommands(rows);
+  if (!parsed.ok) {
+    if (parsed.index !== null && parsed.field) return { errors: { [`${parsed.field}-${parsed.index}`]: parsed.error } };
+    return { message: parsed.error };
+  }
+  if (parsed.commands.length === 0 && workspace.agentMergeMode !== "manual") {
+    return { message: "Automatic merge needs at least one check. Switch merging to manual first, or keep a check." };
+  }
+
+  await updateVerifyCommands(workspace.id, parsed.commands);
+  revalidatePath(`/dashboard/${workspaceId}`, "layout");
+  return { ok: true, savedAt: Date.now() };
+}
+
+/** "Detect from repository": the default checks for the repository, for the form to fill in (nothing is saved). */
+export async function detectChecksAction(workspaceId: number): Promise<{ ok: true; commands: VerifyCommand[] } | { ok: false; error: string }> {
+  const workspace = await authorize(workspaceId);
+  if (!workspace) return { ok: false, error: "Workspace not found." };
+  try {
+    const token = await getGithubToken(workspace.ownerId);
+    if (!token) return { ok: false, error: "GitHub isn't connected. Reconnect it and try again." };
+    const commands = await detectRepoVerifyCommands(token, workspace.githubRepoFullName, workspace.githubDefaultBranch);
+    if (commands.length === 0) return { ok: false, error: "Nothing detected in package.json. Add your checks by hand." };
+    return { ok: true, commands };
+  } catch {
+    return { ok: false, error: "Couldn't read the repository. Try again." };
+  }
 }

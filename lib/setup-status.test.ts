@@ -2,12 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { setupPending, setupSteps, type AiRoute, type SetupFacts } from "@/lib/setup-status";
 
-const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({ workspaceId: 7, ownsWorkspace: true, aiRoute: "key", ...over });
+const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({ workspaceId: 7, ownsWorkspace: true, aiRoute: "key", verifyConfigured: true, ...over });
 const byId = (f: SetupFacts) => Object.fromEntries(setupSteps(f).map((s) => [s.id, s]));
 
 describe("setupSteps", () => {
-  it("lists sign-in, the AI route and the workspace, in that order", () => {
-    expect(setupSteps(facts()).map((s) => s.id)).toEqual(["sign-in", "ai-route", "workspace"]);
+  it("lists sign-in, the AI route, the workspace and the checks, in that order", () => {
+    expect(setupSteps(facts()).map((s) => s.id)).toEqual(["sign-in", "ai-route", "workspace", "verify"]);
+  });
+
+  it("asks for checks until the workspace has some, linking to Settings → Checks", () => {
+    expect(byId(facts({ verifyConfigured: false }))["verify"]).toMatchObject({ done: false, href: "/dashboard/7/settings#checks" });
+    expect(byId(facts())["verify"]).toMatchObject({ done: true, href: null });
+    expect(byId(facts({ verifyConfigured: false, workspaceId: null, ownsWorkspace: false }))["verify"]).toMatchObject({ done: false, href: null });
   });
 
   it("always counts sign-in as done", () => {
@@ -39,6 +45,7 @@ describe("setupPending", () => {
   it.each([
     [{ aiRoute: "key", ownsWorkspace: true }, false],
     [{ aiRoute: "plan", ownsWorkspace: true }, false],
+    [{ aiRoute: "key", ownsWorkspace: true, verifyConfigured: false }, true],
     [{ aiRoute: null, ownsWorkspace: true }, true],
     [{ aiRoute: "key", ownsWorkspace: false, workspaceId: null }, true],
     [{ aiRoute: null, ownsWorkspace: false, workspaceId: null }, true],

@@ -95,6 +95,7 @@ erDiagram
         text_array ai_fallback_order
         boolean sandbox_enabled
         jsonb sandbox_commands
+        jsonb verify_commands
     }
     tasks {
         serial id PK
@@ -224,6 +225,7 @@ A workspace is bound to **exactly one** GitHub repository, chosen at creation. O
 | `ai_fallback_order` | text[] | yes | Company ids (`PROVIDER_IDS`) in the order to try when one runs out of credit or of your Claude plan (Settings → AI → This workspace only). Null = OpenAI, Anthropic, OpenRouter. Read through `normalizeFallbackOrder`; companies it doesn't list follow in the built-in order. |
 | `ai_auto_failover` | boolean | no | Default `false`. Settings → AI providers: when a company runs out of credit mid-run and the other has a key, move the agents on it there and restart the stage. |
 | `sandbox_enabled` | boolean | no | Default `false`. Settings → Sandbox: the Developer and the Tester get the sandbox tools, the Developer `add_dependency` (migration 0009). |
+| `verify_commands` | jsonb | yes | Settings → Checks: the ordered `[{ label, command }]` agents run to prove a change works (`lib/verify-config.ts`: at most 10, one line each). Prefilled from `package.json` scripts when the workspace is created; null = not set up. Automatic merge modes need at least one (`mergeDecision`). |
 | `sandbox_commands` | jsonb | yes | `{ install, test, build }` (each a command or null), saved with the switch, prefilled from `package.json`. See [sandbox.md](sandbox.md). |
 | `memory_mode` | text | no | Default `repo` (migration 0021). Brain → Settings (`MEMORY_MODES`): where the project's memory lives: `repo` (files under `.techteam/memory/` in the repository), `local` (`memory_notes` rows of this workspace) or `off` (agents get no memory, not even the owner's). Unknown values read as `repo`. |
 | `memory_bootstrapped_at` | timestamp | yes | When the Brain was last built from the repository (a successful bootstrap; null = never). Written by the app. |

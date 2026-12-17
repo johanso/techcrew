@@ -6,6 +6,7 @@ import { allowInstallScriptsOf, detectCommands, type SandboxCommands, type Sandb
 import { DEPENDENCY_FILE_MAX_BYTES } from "@/lib/sandbox/dependency-config";
 import { addPackageInSandbox, removeSandbox, runInSandbox } from "@/lib/sandbox/docker";
 import { getSandboxStatus } from "@/lib/sandbox/status";
+import { detectVerifyCommands, type VerifyCommand } from "@/lib/verify-config";
 
 /**
  * Agent sandboxes for a workspace's repository: detection of the commands, the agent runs and the Settings check.
@@ -37,6 +38,12 @@ export async function detectRepoCommands(workspace: RepoRef): Promise<SandboxCom
     listRootFiles(token, workspace.githubRepoFullName, workspace.githubDefaultBranch),
   ]);
   return detectCommands(manifest?.content ?? null, rootFiles);
+}
+
+/** The default checks (Settings → Checks) for a repository, from its package.json scripts. Throws when GitHub can't be read. */
+export async function detectRepoVerifyCommands(token: string, repo: string, branch: string): Promise<VerifyCommand[]> {
+  const [manifest, rootFiles] = await Promise.all([getRepoFile(token, repo, "package.json", branch), listRootFiles(token, repo, branch)]);
+  return detectVerifyCommands(manifest?.content ?? null, rootFiles);
 }
 
 /** The volume a run's sandbox calls share, so dependencies install once per run. */

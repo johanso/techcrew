@@ -10,6 +10,7 @@ import type { MergeMode } from "@/lib/agent-run-config";
 import { requireUser } from "@/lib/current-user";
 import type { MemoryMode } from "@/lib/memory-config";
 import type { StoredSandboxCommands } from "@/lib/sandbox/config";
+import type { VerifyCommand } from "@/lib/verify-config";
 
 export function listWorkspaces(ownerId: number) {
   return db.select().from(workspaces).where(eq(workspaces.ownerId, ownerId)).orderBy(desc(workspaces.createdAt));
@@ -35,6 +36,14 @@ export async function updateAgentAutomation(workspaceId: number, values: { agent
   await db
     .update(workspaces)
     .set({ ...values, updatedAt: new Date() })
+    .where(eq(workspaces.id, workspaceId));
+}
+
+/** Settings → Checks: the commands agents run to prove a change works. Empty = not set up (null). */
+export async function updateVerifyCommands(workspaceId: number, commands: VerifyCommand[]) {
+  await db
+    .update(workspaces)
+    .set({ verifyCommands: commands.length > 0 ? commands : null, updatedAt: new Date() })
     .where(eq(workspaces.id, workspaceId));
 }
 

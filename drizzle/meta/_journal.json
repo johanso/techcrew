@@ -169,6 +169,13 @@
       "when": 1795641466430,
       "tag": "0023_brain_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797506732217,
+      "tag": "0024_goofy_queen_noir",
+      "breakpoints": true
     }
   ]
 }

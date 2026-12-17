@@ -7,6 +7,7 @@ import { clearSessionCookie } from "@/lib/session";
 import { GithubError, deleteGithubConnection, getGithubToken, getLinkableRepo } from "@/lib/github";
 import { LOGO_MAX_BYTES, isAllowedLogoType, uploadWorkspaceLogo } from "@/lib/storage";
 import { isWorkspaceIcon } from "@/lib/workspace-icons";
+import { detectRepoVerifyCommands } from "@/lib/sandbox";
 import { insertWorkspace } from "@/lib/workspaces";
 
 const NAME_MAX_LENGTH = 60;
@@ -48,6 +49,9 @@ export async function createWorkspace(_prev: WorkspaceFormState, formData: FormD
     const repo = await getLinkableRepo(token, repoFullName);
     if (!repo) return { errors: { repo: "You need push access to link this repository." } };
 
+    // Prefill the checks from the repository; never let a failed detection fail the creation (null = set up later).
+    const detected = await detectRepoVerifyCommands(token, repo.fullName, repo.defaultBranch).catch(() => []);
+
     const logoKey = logoFile ? await uploadWorkspaceLogo(user.id, logoFile) : null;
     const workspace = await insertWorkspace({
       ownerId: user.id,
@@ -59,6 +63,7 @@ export async function createWorkspace(_prev: WorkspaceFormState, formData: FormD
       githubRepoUrl: repo.url,
       githubDefaultBranch: repo.defaultBranch,
       githubRepoPrivate: repo.private,
+      verifyCommands: detected.length > 0 ? detected : null,
     });
     workspaceId = workspace.id;
   } catch (error) {

@@ -14,6 +14,7 @@ heading. See [Releasing](docs/roadmap.md#releasing).
   `npm run doctor` still warns about leftover `S3_*` variables in `.env`).
 
 ### Added
+- **Checks**: Settings → Checks holds the commands agents run to prove a change works (typecheck, lint, tests, build), prefilled from the repository's `package.json` when you create a workspace and editable, with **Detect from repository**. Automatic merge now needs at least one check: the automatic options are disabled until you add some, the server refuses them, and a pull request in an automatic workspace without checks waits for you. The Get started checklist gains "Tell agents how to check the project works". New column `workspaces.verify_commands` (migration 0024). Agents don't run the checks yet.
 - **The Brain, part A (foundation)**: a **Brain** page where you keep the notes your agents read before they work.
   Project notes live as files in the repository (`.techteam/memory/conventions.md`, the always-loaded core, and
   `notes/<name>.md`) or, if you prefer nothing added to the repository, as notes TechTeam keeps for you (**On this

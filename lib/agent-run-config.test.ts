@@ -145,12 +145,18 @@ describe("applyRiskFloor", () => {
 
 describe("merging", () => {
   it("decides per mode and risk", () => {
-    const table = Object.fromEntries(MERGE_MODES.map((mode) => [mode, RISK_LEVELS.map((risk) => mergeDecision(mode, risk))]));
+    const table = Object.fromEntries(MERGE_MODES.map((mode) => [mode, RISK_LEVELS.map((risk) => mergeDecision(mode, risk, { hasVerifyCommands: true }))]));
     expect(table).toEqual({
       manual: ["wait", "wait", "wait"],
       auto_low_risk: ["auto", "wait", "wait"],
       auto: ["auto", "auto", "auto"],
     });
+  });
+
+  it("never merges on its own without verify commands", () => {
+    for (const mode of MERGE_MODES) {
+      for (const risk of RISK_LEVELS) expect(mergeDecision(mode, risk, { hasVerifyCommands: false })).toBe("wait");
+    }
   });
 
   it("reads unknown stored modes as manual", () => {

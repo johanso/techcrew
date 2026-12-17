@@ -1,0 +1,1 @@
+ALTER TABLE "workspaces" ADD COLUMN "verify_commands" jsonb;

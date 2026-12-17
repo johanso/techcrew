@@ -11,6 +11,7 @@ import type { LibrarianState, ProposalEvidence, ProposalNote, ProposalTarget } f
 import type { RejectionPromptState, SignalPayload } from "@/lib/memory-signals";
 import type { Effort, ModelPricing } from "@/lib/model-catalog-config";
 import type { RunPreview, StoredSandboxCommands } from "@/lib/sandbox/config";
+import type { VerifyCommand } from "@/lib/verify-config";
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -85,6 +86,9 @@ export const workspaces = pgTable(
     // are saved with the switch (prefilled from package.json), so a run never guesses them.
     sandboxEnabled: boolean("sandbox_enabled").default(false).notNull(),
     sandboxCommands: jsonb("sandbox_commands").$type<StoredSandboxCommands>(),
+    // Settings → Checks: the ordered commands agents run to prove a change works (lib/verify-config.ts). Null = not set
+    // up yet; automatic merge modes need at least one.
+    verifyCommands: jsonb("verify_commands").$type<VerifyCommand[]>(),
     // Settings → Sandbox → Previews: each agent PR gets a preview on SANDBOX_PREVIEW_DOMAIN that the Tester can browse.
     sandboxPreview: boolean("sandbox_preview").default(false).notNull(),
     // Brain → Settings: where the project's memory lives ("repo" | "local" | "off", MEMORY_MODES). `repo`: files under

@@ -6,6 +6,7 @@ import { db, workspaces } from "@/db";
 import { planProvidersHere } from "@/lib/agent-pipeline";
 import { isSimulatedAgents } from "@/lib/agent-simulated";
 import { getOwnerAIKeys } from "@/lib/ai-keys";
+import { hasVerifyCommands } from "@/lib/verify-config";
 import { setupSteps, type AiRoute } from "@/lib/setup-status";
 
 /**
@@ -15,12 +16,12 @@ import { setupSteps, type AiRoute } from "@/lib/setup-status";
  */
 export async function getSetupStatus(userId: number, workspaceId: number | null = null) {
   const [owned] = await db
-    .select({ id: workspaces.id })
+    .select({ id: workspaces.id, verifyCommands: workspaces.verifyCommands })
     .from(workspaces)
     .where(workspaceId === null ? eq(workspaces.ownerId, userId) : and(eq(workspaces.ownerId, userId), eq(workspaces.id, workspaceId)))
     .orderBy(asc(workspaces.id))
     .limit(1);
-  return setupSteps({ workspaceId: owned?.id ?? null, ownsWorkspace: owned !== undefined, aiRoute: await aiRouteHere(userId) });
+  return setupSteps({ workspaceId: owned?.id ?? null, ownsWorkspace: owned !== undefined, aiRoute: await aiRouteHere(userId), verifyConfigured: hasVerifyCommands(owned?.verifyCommands) });
 }
 
 async function aiRouteHere(userId: number): Promise<AiRoute | null> {

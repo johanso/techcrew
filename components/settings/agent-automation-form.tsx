@@ -29,7 +29,7 @@ const MERGE: OptionCard<MergeMode>[] = [
 ];
 
 /** Settings → Agents: task pickup and merge modes. */
-export function AgentAutomationForm({ workspaceId, autoPickup, mergeMode }: { workspaceId: number; autoPickup: boolean; mergeMode: MergeMode }) {
+export function AgentAutomationForm({ workspaceId, autoPickup, mergeMode, hasChecks }: { workspaceId: number; autoPickup: boolean; mergeMode: MergeMode; hasChecks: boolean }) {
   const [state, formAction, pending] = useActionState<AutomationFormState, FormData>(saveAutomationAction.bind(null, workspaceId), {});
   const [pickup, setPickup] = useState<Mode>(autoPickup ? "auto" : "manual");
   const [merge, setMerge] = useState<MergeMode>(mergeMode);
@@ -47,7 +47,18 @@ export function AgentAutomationForm({ workspaceId, autoPickup, mergeMode }: { wo
       className="flex flex-col gap-6 border-t border-border/70 p-6"
     >
       <OptionCards name="pickup" legend="Task pickup" options={PICKUP} value={pickup} onChange={setPickup} />
-      <OptionCards name="merge" legend="Merging pull requests" options={MERGE} value={merge} onChange={setMerge} />
+      <OptionCards
+        name="merge"
+        legend="Merging pull requests"
+        options={MERGE.map((option) =>
+          option.value === "manual" || hasChecks
+            ? option
+            : { ...option, disabled: true, description: `Add checks first. ${option.description}` },
+        )}
+        value={merge}
+        onChange={setMerge}
+      />
+      {!hasChecks && <p className="text-xs text-muted-foreground">Automatic merge needs at least one check. Add them in Checks, below.</p>}
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <GitPullRequestIcon className="mt-0.5 size-3.5 shrink-0" />
         If a merge hits a conflict or a failing build, the Tester files a follow-up card in Todo with the details. Running

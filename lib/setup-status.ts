@@ -13,9 +13,11 @@ export type SetupFacts = {
   ownsWorkspace: boolean;
   /** The first way an agent model can run here, or null when none can. */
   aiRoute: AiRoute | null;
+  /** The workspace has verify commands (Settings → Checks). */
+  verifyConfigured: boolean;
 };
 
-export type SetupStepId = "sign-in" | "ai-route" | "workspace";
+export type SetupStepId = "sign-in" | "ai-route" | "workspace" | "verify";
 
 export type SetupStep = {
   id: SetupStepId;
@@ -34,7 +36,7 @@ const AI_DONE: Record<AiRoute, string> = {
 
 /** The steps in order, each done or to do. Sign-in is always done: nobody sees this signed out. */
 export function setupSteps(facts: SetupFacts): SetupStep[] {
-  const { aiRoute, ownsWorkspace, workspaceId } = facts;
+  const { aiRoute, ownsWorkspace, workspaceId, verifyConfigured } = facts;
   const aiHref = workspaceId !== null ? `/dashboard/${workspaceId}/settings#ai` : null;
   return [
     { id: "sign-in", title: "Signed in with GitHub", description: "Your GitHub account is how TechTeam knows it is you.", done: true, href: null },
@@ -55,6 +57,15 @@ export function setupSteps(facts: SetupFacts): SetupStep[] {
       description: ownsWorkspace ? "A workspace links your agents to one GitHub repository." : "Pick a name and the GitHub repository your agents will work on.",
       done: ownsWorkspace,
       href: ownsWorkspace ? null : "/workspaces/new",
+    },
+    {
+      id: "verify",
+      title: "Tell agents how to check the project works",
+      description: verifyConfigured
+        ? "Agents run your checks to prove a change works."
+        : "Add the commands that typecheck, test or build the project. Automatic merge needs at least one.",
+      done: verifyConfigured,
+      href: verifyConfigured || workspaceId === null ? null : `/dashboard/${workspaceId}/settings#checks`,
     },
   ];
 }

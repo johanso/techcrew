@@ -119,7 +119,7 @@ app/
                           Claude Code switch, sign-in, confirmed account, plan-limit choice — then API keys for every
                           project, then Models (updated when, Refresh models), then "This workspace only": automatic
                           switch + fallback order), API spending
-                          and plan usage this month across projects (#usage). This workspace: workspace (#workspace), agent automation (#agents), Sandbox
+                          and plan usage this month across projects (#usage). This workspace: workspace (#workspace), agent automation (#agents), Checks (#checks: the verify commands), Sandbox
                           (#sandbox; one line with the reason and the fix when the sandbox can't run) and an Agent skills card (#skills) linking to
                           skills/page.tsx (the library on its own page). actions.ts: automation, saveSandboxAction /
                           checkSandboxAction (Test the sandbox),
@@ -145,7 +145,7 @@ components/
   activity/               activity-timeline (Activity page: events grouped by day, Show older).
   metrics/                metrics-view (Metrics page markup: period tabs, stat tiles, bar lists, recent runs), bar-list
                           (ranked one-hue bars with printed values).
-  settings/               agent-automation-form (task pickup + merge mode), auto-failover-toggle, cli-plan-settings (Plans on
+  settings/               agent-automation-form (task pickup + merge mode), checks-form (Settings → Checks: label + command rows, Detect from repository), auto-failover-toggle, cli-plan-settings (Plans on
                           this computer: Claude Code),
                           provider-key-form
                           (account or workspace scope; masked key + show/hide), model-catalog-status (Models updated ·
@@ -248,6 +248,8 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   memory.ts               Server: loadMemory / loadAgentMemory (repo files, rows, the owner's notes; scan again at load;
                           visibleNotes), searchMemory / readMemory (the two tools), owner CRUD for rows (create/update/
                           setMemoryNoteStatus/delete), loadOwnerNotes, getMemoryMode.
+  verify-config.ts        Verify commands, pure and client-safe: VerifyCommand, limits, parseVerifyCommands (server-side validation),
+                          defaultVerifyCommands / detectVerifyCommands (typecheck, lint, tests, build from package.json), hasVerifyCommands. Tested.
   sandbox/                Agent sandboxes (docs/sandbox.md). config.ts: pure, client-safe (commands, detectCommands,
                           parseSandboxCommand, sandboxReport, outputTail, the install network's constants,
                           bridgeNetworkProblem). mode.ts: pure, client-safe (SandboxMode remote/local, resolveSandboxStatus,
@@ -914,7 +916,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
     auth or CI paths; more than 10 files or 400 lines, measured on GitHub). The Lead may rate higher, never lower.
     New sensitive areas go in `SENSITIVE_PATHS` with a test.
   - Merge mode and pickup mode come from `workspaces.agent_merge_mode` (`MERGE_MODES`: manual, auto_low_risk, auto)
-    / `agent_auto_pickup` (Settings → `#agents`); `mergeDecision(mode, risk)` decides (the old
+    / `agent_auto_pickup` (Settings → `#agents`); `mergeDecision(mode, risk, { hasVerifyCommands })` decides (automatic modes need `workspaces.verify_commands`, Settings → `#checks`; `saveAutomationAction` refuses them without) (the old
     `agent_auto_merge` column was dropped in migration 0007). `mergeAgentPullRequest` is the only merge path (auto and manual): mergeable
     + CI green, otherwise the Tester files one follow-up card per PR (`createAgentTask`, on the board only: no GitHub
     issue).

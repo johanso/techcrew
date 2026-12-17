@@ -51,6 +51,7 @@ import {
   type TestReport,
   type WorkResult,
 } from "@/lib/agent-run-config";
+import { hasVerifyCommands } from "@/lib/verify-config";
 import {
   addRunCost,
   appendRunStep,
@@ -2123,11 +2124,14 @@ export async function readyToMerge(runId: number) {
   const mode = parseMergeMode(ctx.workspace.agentMergeMode);
   // No decision on record (shouldn't happen past approval): treat it as high risk, so only "always" merges it.
   const risk = ctx.run.approval?.risk ?? "high";
-  if (mergeDecision(mode, risk) === "wait") {
+  const hasVerify = hasVerifyCommands(ctx.workspace.verifyCommands);
+  if (mergeDecision(mode, risk, { hasVerifyCommands: hasVerify }) === "wait") {
     await placeTask(ctx.workspace.id, ctx.task.id, "testing", null);
     await finishRun(runId, "awaiting_merge");
     const why =
-      mode === "auto_low_risk"
+      mode !== "manual" && !hasVerify
+        ? "Automatic merge needs checks, and this workspace has none (Settings → Checks)."
+        : mode === "auto_low_risk"
         ? `The Lead rated it ${risk} risk${ctx.run.approval?.riskReasons.length ? ` (${ctx.run.approval.riskReasons.join(" ")})` : ""}; only low-risk changes merge on their own.`
         : "Review, approval and tests passed.";
     await notifyPullRequest(ctx, "is ready to merge", `${why} Merge it from the card or the Pull Requests page.`);
