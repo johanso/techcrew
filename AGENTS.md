@@ -154,7 +154,7 @@ components/
                           cards shared by the settings forms).
   ai-team/                AI Team: ai-team-view (page markup), agent-roster (cards + open overlay state), agent-card
                           (live working state), agent-config-dialog (form + Draft with AI),
-                          spending-panel, skills-panel (only the agent's skills with switches + "Add a skill" search, setAgentSkillAction), agent-activity-sheet, agent-visuals (AgentPortrait, AgentStatusBadge), agent-face (the face image + initial fallback), live-team (LiveTeamProvider + useLiveTeam: one poll of getTeamStatusAction
+                          spending-panel, skills-panel (only the agent's skills with switches + "Add a skill" search, setAgentSkillAction), agent-activity-sheet, agent-visuals (AgentPortrait, AgentStatusBadge), agent-face (the face image + initial fallback), live-process (the four steps of each card in flight), live-team (LiveTeamProvider + useLiveTeam: one poll of getTeamStatusAction
                           that keeps the agent cards' working state live).
   skills/                 Agent skills UI: skill-library (Settings → Agent skills page: search + agent filter, list,
                           Assign, New version, Delete), skill-filters (pure
@@ -301,6 +301,7 @@ lib/                      Server logic. Files that touch secrets/DB start with `
   diff-scan.ts            Pure: scanDiff (a deterministic scan of the lines a diff adds: credentials, .env files, TLS off,
                           eval, shell/SQL interpolation, raw HTML, CORS *), addedLines, diffScanLine. Tested.
   security-checklist.ts   Pure: SECURITY_CHECKLIST, the security pass's prompt, schema and parser (parseSecurityPass). Tested.
+  live-process.ts         Pure, client-safe: LiveRun (a run in flight) → liveProcessSteps (four steps), runDoingSentence, liveRunMeta. Tested.
   agent-doing.ts          Pure, client-safe: agentDoingSentence ("The Builder is editing src/app.ts." from the latest tool call). Tested.
   ci-gate.ts              Pure, client-safe: the CI gate's vocabulary (CiResult, CiState), classifyCi (one poll →
                           waiting/passed/failed/none/timed_out), ciSummary, ciForRound, logExcerpt (job log → failure).
@@ -706,7 +707,7 @@ and `font-heading`. Base size **14 px** (`text-sm`); `h1`–`h4` get tight track
 - **Base UI Select:** pass `items` to `<Select>` so `<SelectValue />` shows labels, and size triggers with
   `data-[size=default]:h-10` (a plain `h-10` loses to the primitive's attribute selector).
 - **AI Team** (`/dashboard/[id]/ai-team`): header → 2 `StatTile`s (Active agents, Monthly spending) →
-  4 `AgentCard`s (`sm:grid-cols-2`, two by two), under one `LiveTeamProvider`. There is no live process: the board's columns show where each card is.
+  4 `AgentCard`s (one per row on phones, `sm:grid-cols-2`, `xl:grid-cols-4`: the whole team in one row on desktop) → `LiveProcess` (four steps: who works on which card and what they are doing, `liveProcessSteps` in `lib/live-process.ts`, tested), both under one `LiveTeamProvider` (`getTeamOverview` returns the members and the runs in flight).
   The team is four agents (`AGENT_KEYS`, pipeline order): **Planner** (key `analyst`), **Builder** (`developer`),
   **Tester** (`tester`) and **Reviewer** (`reviewer`); the stored keys predate the names and stay. Agents are rows in
   `agents`, one per key, created on first use by `ensureDefaultAgents` (Run and the page both call it; it adds new roles

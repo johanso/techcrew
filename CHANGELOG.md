@@ -25,8 +25,9 @@ heading. See [Releasing](docs/roadmap.md#releasing).
   "Not verified" and an automatic one waits for you. The result shows on the board card.
   Migration 0027 adds `pull_requests.reviewed_head_sha` and `pull_requests.gate`.
 ### Removed
-- The **Overview** page, the **Pull Requests** page and the **Live process** on the AI Team page (the board's columns
-  show where each card is; a working agent's card still says what it is doing).
+- The **Overview** page and the **Pull Requests** page (the board is home, and a card waiting for its merge shows the
+  pull request's Tests, Review, risk and merge gate). The AI Team page keeps its **Live process** (four steps), and its
+  four agents now sit in one row on desktop.
 - **The Brain** (project memory): the Brain page and its sidebar entry, notes, signals, the librarian and its
   proposals, **Remember this** (card menu and agent log), the "Why was this rejected?" question, the memory settings,
   the `memory-librarian` Inngest functions, the agents' `search_memory` / `read_memory` tools and Memory block, and the

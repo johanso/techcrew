@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BotIcon, CoinsIcon, SparklesIcon } from "lucide-react";
 
 import { AgentRoster } from "@/components/ai-team/agent-roster";
+import { LiveProcess } from "@/components/ai-team/live-process";
 import { LiveTeamProvider } from "@/components/ai-team/live-team";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { StatTile } from "@/components/dashboard/stat-tile";
@@ -26,7 +27,7 @@ export function AiTeamView({
 }: {
   workspace: { id: number; githubRepoFullName: string };
   agents: AgentView[];
-  /** Live status for the cards (polled on the client). */
+  /** Live status for the cards and the live process (polled on the client). */
   team: TeamOverview;
   stats: AgentTeamStats;
   aiEnabled: boolean;
@@ -107,6 +108,7 @@ export function AiTeamView({
           skills={skills}
           routes={routes}
         />
+        <LiveProcess workspaceId={workspace.id} />
       </LiveTeamProvider>
     </>
   );

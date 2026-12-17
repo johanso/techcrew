@@ -14,7 +14,7 @@ type LiveTeam = { team: TeamOverview; connected: boolean };
 const LiveTeamContext = createContext<LiveTeam | null>(null);
 
 /**
- * Keeps the team's status fresh for everything below it (the AI Team cards) with one poll. Polls only while the
+ * Keeps the team's status fresh for everything below it (the AI Team cards and the live process) with one poll. Polls only while the
  * tab is visible, and right away when it becomes visible again.
  */
 export function LiveTeamProvider({
