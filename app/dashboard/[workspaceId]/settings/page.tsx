@@ -250,7 +250,7 @@ export default async function SettingsPage({ params }: PageProps<"/dashboard/[wo
             </span>
           }
           title="Sandbox"
-          description="Agents with “Run tests in a sandbox” install, test and build your repository in an isolated container before review."
+          description="The Builder and the Tester install, test and build your repository in an isolated container, and the merge gate runs your checks there."
           actions={<span className="eyebrow text-muted-foreground">Execution</span>}
         />
         {/* Asks Docker whether the sandbox can run (a call that may take seconds): streamed, the page never waits for it. */}

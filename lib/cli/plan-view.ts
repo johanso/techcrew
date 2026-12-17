@@ -1,6 +1,6 @@
 import "server-only";
 
-import { AGENT_ROLES, isAgentKey } from "@/lib/agent-config";
+import { AGENT_ROLES, isTeamAgentKey } from "@/lib/agent-config";
 import { modelProvider } from "@/lib/model-catalog-config";
 import { getAIKeys } from "@/lib/ai-keys";
 import { activeAgentModel, getAgentTeamRows } from "@/lib/agents";
@@ -30,7 +30,8 @@ export async function getClaudePlanView(userId: number, workspaceId: number, { f
     enabled: machine.enabled,
     onLimit: machine.onLimit ?? defaultPlanLimitPolicy(Boolean(keys.anthropic)),
     hasKey: Boolean(keys.anthropic),
-    agents: rows.filter((row) => modelProvider(activeAgentModel(row)) === "anthropic").map((row) => (isAgentKey(row.key) ? AGENT_ROLES[row.key].name : row.key)),
+    // Only the team: the retired security and lead rows of older workspaces never run again.
+    agents: rows.filter((row) => isTeamAgentKey(row.key) && modelProvider(activeAgentModel(row)) === "anthropic").map((row) => AGENT_ROLES[row.key as keyof typeof AGENT_ROLES].name),
     limitedUntil: machine.limitedUntil && new Date(machine.limitedUntil) > new Date() ? machine.limitedUntil : null,
     checkedAt: detection.checkedAt,
   };
