@@ -9,6 +9,10 @@ pull request; follow [AGENTS.md](../AGENTS.md) for every change (conventions, de
 per-agent permissions and the Trust Score; remove the S3 import; **keep** the remote sandbox mode for now; **remove the Brain** (code and UI; its tables stay unused until a later migration drops them). Work lands
 on the local branch `restructure`, one commit per workstream, no push. Nothing is open.
 
+**Follow-up decisions (2026-12-17):** the Tester's report is always posted on the PR, like the other agents'; a
+blocked merge files a board card only (no GitHub issue); the sandbox being on is what lets the Builder change
+dependencies (no extra setting).
+
 Principles every item follows:
 
 - **Code checks, models judge.** Anything a rule can decide (risk from paths and size, secrets in a diff, whether the
