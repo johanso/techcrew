@@ -181,7 +181,7 @@ AGENTS.md / CLAUDE.md        Conventions for contributors and AI agents (CLAUDE.
 | `app/workspaces/actions.ts` | `createWorkspace`, `disconnectGithub` |
 | `app/dashboard/[workspaceId]/actions.ts` | `getTeamStatusAction`, `getNotificationsAction`, `markNotificationsReadAction` |
 | `app/dashboard/[workspaceId]/board/actions.ts` | `createCardAction`, `updateCardAction`, `moveCardsAction`, `removeCardAction`, `runCardAction`, `answerCardAction`, `stopCardAction`, `mergeCardAction`, `switchProviderAndRetryAction`, `getRunLogAction`, `syncIssuesAction`, `getBoardAction` |
-| `app/dashboard/[workspaceId]/ai-team/actions.ts` | `saveAgentAction`, `scanAgentAction`, `generateAgentAction`, `setAgentSkillAction` |
+| `app/dashboard/[workspaceId]/ai-team/actions.ts` | `saveAgentAction`, `generateAgentAction`, `setAgentSkillAction` |
 | `app/dashboard/[workspaceId]/pull-requests/actions.ts` | `mergePullRequestAction` |
 | `app/dashboard/[workspaceId]/settings/actions.ts` | `saveAutomationAction`, `saveSandboxAction`, `checkSandboxAction`, `saveAutoFailoverAction`, `saveProviderKeyAction`, `removeProviderKeyAction`, `saveFallbackOrderAction`, `refreshModelsAction`, `claudePlanAction`, `savePlanLimitAction`, `inspectSkillAction`, `installSkillAction`, `saveSkillAssignmentsAction`, `deleteSkillAction` |
 
