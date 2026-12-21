@@ -189,7 +189,7 @@ export function SkillUpload({
             )}
             {preview.status === "passed"
               ? `Security scan passed${preview.reviewedBy === "ai" ? " (rules and AI review)" : " (rules)"}`
-              : `${preview.findings.length} finding${preview.findings.length === 1 ? "" : "s"} to know about. It can be installed; they count in the trust score of the agents that use it.`}
+              : `${preview.findings.length} finding${preview.findings.length === 1 ? "" : "s"} to know about. It can be installed; they stay listed on the skill.`}
           </p>
           {preview.findings.length > 0 && <SkillFindings findings={preview.findings} />}
           {preview.aiNotice && <p className="text-xs text-muted-foreground">{preview.aiNotice}</p>}

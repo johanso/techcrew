@@ -1,18 +1,24 @@
 import {
   CircleAlertIcon,
+  CircleCheckIcon,
+  CircleDashedIcon,
   CircleStopIcon,
+  CircleXIcon,
   GitMergeIcon,
   GitPullRequestIcon,
   HourglassIcon,
   LoaderCircleIcon,
   MessageCircleQuestionIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  ShieldIcon,
   UnplugIcon,
   WalletIcon,
   type LucideIcon,
 } from "lucide-react";
 
 import { PROVIDERS } from "@/lib/agent-config";
-import { PHASE_META, type BoardCardRun } from "@/lib/agent-run-config";
+import { PHASE_META, type BoardCardPullRequest, type BoardCardRun } from "@/lib/agent-run-config";
 import { CLI_META } from "@/lib/cli-agents-config";
 import { INTERRUPTED_LABEL } from "@/lib/run-recovery-config";
 import { cn } from "@/lib/utils";
@@ -37,13 +43,19 @@ export function runStatusMeta(run: BoardCardRun): { label: string; icon: LucideI
       if (run.ci === "waiting" && run.stage === "development") {
         return { label: pr ? `Waiting for CI on ${pr}…` : "Waiting for CI…", icon: LoaderCircleIcon, tone: "text-action", spin: true };
       }
-      return { label: `${run.stage ? PHASE_META[run.stage].verb : "Working"}…`, icon: LoaderCircleIcon, tone: "text-action", spin: true };
+      // The Planner's rating once it planned the card: it picked the Builder's model.
+      return {
+        label: `${run.stage ? PHASE_META[run.stage].verb : "Working"}…${run.difficulty ? ` · ${run.difficulty}` : ""}`,
+        icon: LoaderCircleIcon,
+        tone: "text-action",
+        spin: true,
+      };
     case "awaiting_merge":
       return { label: pr ? `${pr} ready to merge` : "Ready to merge", icon: GitPullRequestIcon, tone: "text-success" };
     case "completed":
       return { label: pr ? `Merged ${pr}` : "Completed", icon: GitMergeIcon, tone: "text-success" };
     case "needs_info":
-      return { label: "Analyst needs info", icon: MessageCircleQuestionIcon, tone: "text-warning" };
+      return { label: "Planner needs info", icon: MessageCircleQuestionIcon, tone: "text-warning" };
     case "cancelled":
       return { label: "Stopped", icon: CircleStopIcon, tone: "text-muted-foreground" };
     case "failed":
@@ -60,6 +72,42 @@ export function runStatusMeta(run: BoardCardRun): { label: string; icon: LucideI
   }
 }
 
+const VERDICT = {
+  pending: { icon: CircleDashedIcon, tone: "text-muted-foreground" },
+  pass: { icon: CircleCheckIcon, tone: "text-success" },
+  fail: { icon: CircleXIcon, tone: "text-error" },
+} as const;
+
+const RISK = {
+  low: { icon: ShieldCheckIcon, tone: "text-success", label: "Low" },
+  medium: { icon: ShieldIcon, tone: "text-warning", label: "Medium" },
+  high: { icon: ShieldAlertIcon, tone: "text-error", label: "High" },
+} as const;
+
+/** "Tests: Passed" chip. Color sits on the icon; the text stays neutral for contrast. */
+function Chip({ label, value, icon: Icon, tone }: { label: string; value: string; icon: LucideIcon; tone: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-card px-1.5 py-0.5 ring-1 ring-border/70">
+      <Icon aria-hidden className={cn("size-3", tone)} />
+      <span className="text-muted-foreground">{label}:</span>
+      <span className="font-medium">{value}</span>
+    </span>
+  );
+}
+
+/** Tests, Review and Risk of the card's pull request (the verdicts the Pull Requests page used to list). */
+function PullRequestVerdicts({ pr }: { pr: BoardCardPullRequest }) {
+  const tests = pr.testStatus === "passed" ? "pass" : pr.testStatus === "failed" ? "fail" : "pending";
+  const review = pr.reviewStatus === "approved" ? "pass" : pr.reviewStatus === "changes_requested" ? "fail" : "pending";
+  return (
+    <div className="flex flex-wrap gap-1">
+      <Chip label="Tests" value={tests === "pass" ? "Passed" : tests === "fail" ? "Failed" : "Pending"} {...VERDICT[tests]} />
+      <Chip label="Review" value={review === "pass" ? "Approved" : review === "fail" ? "Changes" : "Pending"} {...VERDICT[review]} />
+      {pr.risk && <Chip label="Risk" value={RISK[pr.risk].label} icon={RISK[pr.risk].icon} tone={RISK[pr.risk].tone} />}
+    </div>
+  );
+}
+
 /** One line on the card about its run, plus the reason when the agents stopped or need an answer. */
 export function AgentRunStatus({ run, className }: { run: BoardCardRun; className?: string }) {
   const meta = runStatusMeta(run);
@@ -71,6 +119,13 @@ export function AgentRunStatus({ run, className }: { run: BoardCardRun; classNam
         <span className="truncate">{meta.label}</span>
       </span>
       {showReason && <p className="line-clamp-2 text-muted-foreground">{run.error}</p>}
+      {run.status === "awaiting_merge" && run.pullRequest && (
+        <>
+          <PullRequestVerdicts pr={run.pullRequest} />
+          {run.pullRequest.gate && <p className="line-clamp-2 text-muted-foreground">{run.pullRequest.gate}</p>}
+          {run.pullRequest.mergeError && <p className="line-clamp-2 text-muted-foreground">{run.pullRequest.mergeError}</p>}
+        </>
+      )}
     </div>
   );
 }

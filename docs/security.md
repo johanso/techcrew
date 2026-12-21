@@ -110,21 +110,33 @@ How the app protects accounts, data and secrets, and what isn't covered yet.
 
 The pipeline acts on the repository with the workspace owner's token, so its guardrails live in code, not prompts:
 
-- **Tools follow permissions** (`toolsFor` in `lib/agent-tools.ts`): no *Write code* → no write tools; writes only target
-  the run's own `agent/…` branch, never the default branch. Tool calls outside the agent's set are refused even if
+- **Tools follow the stage** (`toolsFor` in `lib/agent-tools.ts`; there are no per-agent permissions): only the
+  development stage gets write tools, and writes only target the run's own `agent/…` branch, never the default branch.
+  Review, approval and testing stages read only. Tool calls outside the agent's set are refused even if
   the model invents them.
 - **Protected paths**: agents can't write `.github/workflows/*` (a workflow could exfiltrate repository secrets),
-  `.env*` files (except `.env.example`), `.git/` or `.techteam/` (the Brain's notes). Dependency manifests and lockfiles need *Manage dependencies*.
+  `.env*` files (except `.env.example`), `.git/` or `.techteam/` (reserved for the owner's own notes). Dependency manifests and lockfiles change only in the development stage with the
+  sandbox on (`dependenciesAllowed`), where `add_dependency` resolves packages with `--ignore-scripts`; the risk floor
+  still rates any dependency change medium or higher.
   Paths with `..`, empty segments or a leading `/` are rejected. The rules live in `lib/repo-paths.ts` and cover the
-  merge tools too.
-- **Merging the default branch** (`merge_default_branch`, `lib/branch-merge.ts`): the merge commit only moves the
-  run's own branch, fast-forward only (`force: false`), and only if neither head moved since the merge started. A
-  conflict on a protected path, a link or submodule, or a manifest without *Manage dependencies* refuses the whole
-  merge before anything is written; resolutions go through the same path rules and are refused while they still hold
-  conflict markers. Lockfiles always take the default branch's version (never agent-written). File contents are never
-  stored or logged: the open merge (`agent_runs.pending_merge`) keeps commit and blob shas, `read_conflict` recomputes
-  the markers from the blobs, and the agent log keeps paths and outcome lines. No clone, no container: the token never
-  leaves the app.
+  merge too. In the Developer's worktree every path is also resolved on disk (`lib/worktree-paths.ts`): outside the
+  worktree, through a symbolic link or junction, or in `.git` (any case) is refused, the guards also run on the
+  lowercase path (case-insensitive disks), and the round's commit refuses staged changes to a protected path.
+- **The Developer's git working copy** (`lib/git-workspace.ts`): git authenticates with the owner's token through a
+  credential helper that reads `TECHTEAM_GIT_TOKEN` from the child's environment and answers only `get`. The token is
+  never on argv (a unit test checks the command builder), in the remote URL (`https://github.com/<owner>/<repo>.git`),
+  in `.git/config`, in a file, in an error message (git's output is scrubbed) or in a log. The child's environment is
+  an allowlist (PATH, HOME/USERPROFILE, SYSTEMROOT, TEMP/TMP and a few for the shell), with `GIT_TERMINAL_PROMPT=0`,
+  no system config and an empty global config of ours, so the owner's credential helpers, hooks and settings never
+  apply; the owner's credential helpers are also cleared on the command line. git runs with argument arrays (no shell
+  for our arguments) and deadlines. A round pushes only `HEAD` to the run's `agent/…` branch (`pushRefspec` refuses
+  anything else, the default branch included), never forced. Worktrees are removed when the run ends and by the
+  sweeper, which deletes only folders under `<data dir>/worktrees/`.
+- **Merging the default branch** (`merge_default_branch`, the Developer's worktree): `git merge` of the fetched default
+  branch. A conflict on a protected path, a binary file or a manifest without the sandbox, or more than 20 conflicts,
+  aborts the whole merge before anything is committed; lockfiles always take the default branch's version (never
+  agent-written); `finish_merge` refuses while a conflicted file still has markers, and a merge left unresolved at the
+  end of a round is aborted, never committed. The merge commit goes out with the round's push, fast-forward only.
 - **Adding a package** (`add_dependency`: the Developer with *Write code* and *Manage dependencies*, sandbox on): the
   name and version are validated before anything runs (`lib/sandbox/dependency-config.ts`: npm names only; an exact
   version, one simple range or `latest`; no URLs, git, `file:`, `link:`, aliases or tags) and reach the shell single
@@ -136,14 +148,18 @@ The pipeline acts on the repository with the workspace owner's token, so its gua
 - **Prompt injection**: issue text, code, comments, CI output and card references reach the model inside `<task>` or as
   tool output; the system prompt's operating protocol (which overrides the configurable instructions) treats them as data.
 - **Merging** is never an agent tool: it happens only through `mergeAgentPullRequest` (manual button or the workspace's
-  auto-merge setting), and only when GitHub reports the PR mergeable with every check green.
+  auto-merge setting), and only through the merge gate: GitHub reports the PR mergeable with every check green, its head is
+  still the commit that was tested and reviewed (`pull_requests.reviewed_head_sha`), the workspace's verify commands
+  pass on that commit with the current base merged in (sandbox, no network), one merge at a time per workspace, and the
+  GitHub merge call is pinned to that commit (`sha`), so a push during the checks can't ride in. The gate's temporary
+  worktree uses the same token handling as the Builder's (environment + credential helper, never argv).
 - **Spend** is bounded per stage by max turns and per month by each agent's budget, both re-checked every turn.
 - **Running code** happens only in the sandbox ([sandbox.md](sandbox.md)): throwaway containers, either under gVisor on
   a separate Docker host or (local mode, below) on your own computer's Docker, never in the app. The repository goes in
   as a tarball (the GitHub token stays in the app, the `docker` CLI gets only a small environment: `PATH`, `HOME` and
   `DOCKER_HOST` for a remote host, what Docker Desktop's CLI needs locally, never a secret), tests and builds run with `--network=none`, as user `node`, without
   capabilities, on a read-only root filesystem, with CPU, memory, process and time limits. Only the Developer and the
-  Tester get the tools (`tests.run`, Settings → Sandbox on); the agent log keeps the command and its outcome line,
+  Tester get the tools (their stages, with Settings → Sandbox on); the agent log keeps the command and its outcome line,
   never the output. The host itself is set up by `deploy/setup.sh`: firewall (SSH, 80, 443), keys-only SSH without
   root (`--lock-ssh`), Docker publishing ports on localhost by default, fail2ban and unattended upgrades. A ufw rule
   refuses traffic from Docker bridges to the host, so no container reaches the host's SSH or other services.
@@ -188,8 +204,8 @@ guardrails are about keeping it inside TechTeam's tools and away from the owner'
   skills. The owner confirms the signed-in account once; every stage re-checks email and organization and refuses on a
   mismatch. `--bare` isn't used (it can't read a plan login); the other flags remove every built-in tool, settings
   source, slash command and MCP server but TechTeam's.
-- **Permissions stay tools.** The CLI has no shell, no file access and no web: only TechTeam's MCP endpoint, which
-  serves `toolsFor(stage, permissions, …)` and runs calls through the same `callTool` (protected paths, the run's own
+- **The stage's tools only.** The CLI has no shell, no file access and no web: only TechTeam's MCP endpoint, which
+  serves `toolsFor(stage, …)` and runs calls through the same `callTool` (protected paths, the run's own
   branch, sandbox rules, references, skills). Tool output stays untrusted data under the same operating protocol.
 - **The endpoint's credential** is an HMAC of run, stage and round with `TOKEN_ENCRYPTION_KEY` (nothing stored),
   checked in constant time, and only valid while that stage is the one working. It reaches the CLI through the child's
@@ -227,103 +243,8 @@ Skills are text that reaches agent prompts, so they're treated like any other un
   review when a provider key exists (the skill is passed as data to review, never as instructions). Rules run first,
   so a blocked skill costs nothing. The confirm step carries an AES-GCM sealed token (version, AI findings, 30 min) so
   the install can't swap the file or drop the AI's findings, and the rules run again on install.
-- **Trust score**: enabled uploaded skills' findings count in every agent's rule-based trust scan; switching a skill
-  on or off, a new version or a delete rescans the affected agents. Built-ins count as reviewed.
-
-## Brain (memory)
-
-A note is text that reaches every agent's prompt, and in mode `repo` it comes from a repository anyone with write access
-(or a merged pull request from a stranger) can change, so a note is untrusted input like a skill ([brain-plan.md](brain-plan.md#security)).
-Notes are written by their owner, the repository, or from the [librarian's proposals](#the-librarian) once the owner
-accepts or merges them: nothing writes memory on its own.
-
-- **Reference data, never instructions.** The operating protocol says memory never overrides it and a note never adds a
-  tool or a permission; the Memory block repeats it and tells the agent to skip a note that asks for secrets, commands or
-  to ignore the protocol. A note can't close or open the block's tags (`<` before `memory`, `task`, `skill`, `system` … is
-  neutralized). The tools are read-only (`search_memory`, `read_memory`) and logged by key only.
-- **A deterministic scan** (`lib/memory-scan.ts`, sharing patterns with `lib/skill-scan.ts`) on every save and **again every
-  time a note is loaded** (a file edited in the repository after it was reviewed is still untrusted). Critical findings
-  block saving and skip the note at load, counted on the page with the reason: prompt-injection phrases and claims of
-  authority or a system message, `curl | sh`, `rm -rf`, `eval` and `sudo`, requests to print, send or read secrets,
-  requests to grant permissions, change the protocol or merge without review, secret-looking strings (API keys, private
-  keys, JWTs, connection strings, `password=…`), links outside the allowlist (**github.com** and **docs.github.com**; loopback
-  addresses such as `http://localhost:3000` are allowed because they reach nothing outside), control, zero-width and
-  bidirectional characters, and hidden instructions in HTML comments. Warnings (shown, allowed): pushing to the default
-  branch, disabling tests or CI, raw HTML, image links, encoded blobs. A guardrail ("Never commit secrets") is not a
-  finding. The scan is a net, not a proof: see Known gaps below.
-- **Isolation by construction.** `visibleNotes` (`lib/memory-config.ts`) is the one rule for what an agent of a workspace
-  can see: that workspace's project notes and its owner's global notes, nothing of another workspace or user. The loader,
-  the prompt block, `search_memory` and `read_memory` all go through it (the tools filter again themselves), and tests build
-  rows of two users and two workspaces and prove it for search, read and the block. A key that isn't in the agent's set
-  answers the same error whatever exists elsewhere.
-- **Limits.** Body ≤ 2,000 characters, title ≤ 120, 200 notes per place, a repository file over 6,000 bytes is never
-  downloaded, 200 files read per repository, the always-loaded block ≤ 2,000 + 1,000 characters.
-- **Owner-scoped writes.** The Brain's Server Actions load the workspace with an owner-scoped query, touch a row only
-  inside the owner's own place (their global notes, or that workspace's), and re-validate and re-scan the text.
-- **Your own repository's token** reads the memory files (read-only requests). `.techteam/` is a protected path for the
-  agents' write tools (`lib/repo-paths.ts`), so no agent can write a note, and a card's pull request can't carry one. A revoked connection shows as a notice on the
-  page and agents run without project notes.
-
-### Signals
-
-A signal ([features.md](features.md#signals-what-it-learns-from)) is what a later version may turn into a note, so it
-is treated as input to memory from the start (`lib/memory-signals.ts`, `lib/memory-signals-store.ts`):
-
-- **Untrusted unless the owner typed it.** `trusted` is true only for the owner's rejection reason, their answer to the
-  Analyst and what they write in **Remember this**. CI output, issue text, GitHub content and model output (rework
-  feedback, the Analyst's question, lessons) are untrusted, and so is a starting text from a GitHub issue or the agent log
-  saved word for word. A card's title counts as the owner's only when they created the card in the app. `context` (the
-  question) and `evidence` stay untrusted even on a trusted signal.
-- **Scanned, and nothing refused is stored.** Every text goes through the memory scanner. A lesson, an answer or an
-  owner's note with a critical finding is dropped (the owner sees why; the pipeline logs a count); rework feedback loses
-  only the refused items; a refused question is left out of the answer's signal. Warnings are kept. The Lead's decision is
-  stored without its lessons. The finish call itself, lessons included, still passes through the job's step output and,
-  for a plan stage, `agent_runs.cli_results` until the run ends, as every stage result does.
-- **Off means off.** With the workspace's memory off, nothing is collected or asked on its own (`collectsSignals`), and
-  nothing is recorded when the mode can't be read. Only the owner's explicit **Remember this** still saves. What was
-  collected earlier is kept until the owner deletes it.
-- **Agents can't read them.** No tool, prompt or MCP endpoint reads `memory_signals`; the Brain page is the only reader.
-- **Never a way to break a run.** Recording catches its own errors and logs one line with the database's message, never
-  the query or the text.
-- **Capped.** Texts ≤ 2,000 characters (a note to remember ≤ 600, a lesson title ≤ 120, evidence ≤ 500), 500 signals per
-  workspace, three lessons per Lead decision.
-- **Owner-scoped.** Every action loads the workspace for the signed-in owner; the pull request, card, log entry and
-  signal ids in a request are looked up inside that workspace, and anything else is "not there".
-
-### The librarian
-
-The librarian ([features.md](features.md#the-librarian-and-its-proposals)) reads untrusted text (CI output, agents'
-words, issue titles, repository files) and suggests memory changes, which is the path a persistent injection would take.
-
-- **No tools, no write access.** One structured call that returns proposals. It can't read anything but what it is
-  given, can't write a note and can't touch GitHub.
-- **The model can't reach the owner's global memory**, which every project of theirs reads. Its schema has no scope, a
-  proposal naming any other than the project is dropped, and it can't update or retire a global note (it sees them only
-  to avoid repeats). A global proposal is built by server code (`rememberedProposals`) from one **Remember this** the
-  owner typed for everything, word for word: nothing untrusted or project-specific that a model chose can be mixed in.
-  Those signals are never sent to a model.
-- **Untrusted data, delimited.** Signals, notes and repository files go to the model as JSON inside one `<data>` block
-  (`<` escaped, so nothing in it can close the block), and the system prompt says to ignore instructions inside it. That
-  is a request, not a guarantee: the checks below don't depend on it.
-- **The server decides** (`lib/librarian.ts`, tested): cited signals must be ones it was given (at least one); an
-  update or retirement must target a project note it was shown; every note passes `validateNote` and the memory scanner
-  (critical: dropped), as does the rationale; repeats of notes, waiting and rejected proposals are dropped; at most 5
-  per learning run. `untrusted_origin` is computed from the signals, never taken from the model.
-- **A person approves everything.** Accepting re-validates and re-scans, refuses if the target changed, and needs an
-  explicit confirmation when the proposal rests only on untrusted text (also enforced on the server).
-- **The repository is written only on the owner's click**, with the owner's token: one commit on a TechTeam branch
-  (`agent/memory-<date>`; a commit is added only to such a branch in the same repository, targeting the default branch,
-  fast-forward only). Every path goes through `memoryTreeEntries`, which refuses anything but
-  `.techteam/memory/conventions.md` and `notes/<plain name>.md` (tested: no `..`, absolute, backslash or reserved names),
-  and a `.techteam`, `memory` or `notes` that is a file or link stops it. Never merged by TechTeam; not a card's pull
-  request. The description puts every note, title and reason in code blocks (no mentions, links or markup) and cites
-  evidence by reference only: the signals' words stay in TechTeam.
-- **Bootstrap reads a fixed list** (README, contributing and agent notes, package scripts, TypeScript/lint/format
-  settings, CI workflows, file names): never `.env` files or source, capped at about 40,000 characters. Its proposals are
-  always untrusted.
-- **Spend** is bounded by the Lead's budget and pause, one run per workspace at a time, debounced automatic requests, no
-  retries and capped input (40 signals, 24,000 + 20,000 characters).
-- **Owner-scoped.** Every query on proposals names the workspace and its owner; ids in requests are looked up there only.
+- **Findings stay on the skill**: non-critical findings are shown with it in the skill library.
+  A skill never adds a tool. Built-ins count as reviewed.
 
 ## Card references
 
@@ -406,8 +327,6 @@ The source URL is the owner's own; the dialog opens it with `rel="noopener noref
 | --- | --- | --- |
 | Whoever can read your user profile can read the data folder (`encryption.key`, `session.secret`, `postgres.secret`, the GitHub token and AI keys' ciphertext sit side by side). | The secrets protect against a leaked backup or database dump, not against someone using your account on your computer. | Use full-disk encryption and a locked screen; keep the folder out of shared drives and cloud sync. |
 | Agents can be steered by a malicious issue within their tools (e.g. a harmful code change on their branch). | A bad PR. Nothing merges without review + tests, and auto-merge is off by default. | Keep auto-merge off for repos that accept issues from outsiders; review agent PRs. |
-| A Brain note can be subtly wrong or outdated, or steer style without tripping the scan; a repository's notes can be edited by anyone with write access. | Worse code on an agent branch; the scan blocks the obvious attacks, reviews and the human gate still apply. | Review changes to `.techteam/memory/` like code; notes are reference data and the protocol overrides them; the Reviewer checks the change against them. |
-| The librarian can be talked into a plausible but harmful proposal by untrusted text, including one that also cites something you typed (it is then not marked untrusted). | A bad note, only if you accept or merge it. | Read the proposed note and its evidence (each item shows whether you typed it) before accepting; the scan blocks the obvious attacks; the memory pull request is reviewed like code. |
 | An uploaded skill's guidance can be subtly wrong or steer code style without tripping the scan. | Worse code on an agent branch; reviews and the human gate still apply. | Review skills before assigning them; prefer built-ins; keep their findings visible. |
 | The agent log stores tool targets and the first line of tool answers (paths, error messages). | Repository paths and error text are kept in Postgres. File contents never are (reads store no summary). | Nothing needed; keep `toolStep` from summarizing read tools. |
 | A link capture is a real browser on the internet with the sandbox host's IP. | The owner can make the host fetch any public page (and what it loads), up to 60 MB per capture. Nothing internal is reachable (see [Link captures](#link-captures)). | Owner-only action, one capture at a time; per-user limits with the rate limiting below. |

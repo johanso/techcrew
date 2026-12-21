@@ -13,7 +13,8 @@ import { CLI_META, PLAN_LIMIT_POLICY_META, type ClaudePlanView, type PlanLimitPo
 
 const POLICY_ICON: Record<PlanLimitPolicy, OptionCard<PlanLimitPolicy>["icon"]> = { wait: HourglassIcon, api: KeyRoundIcon, failover: ArrowLeftRightIcon };
 
-const formatTime = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+// A fixed locale, like the rest of the English UI: the server and the browser must render the same text (hydration).
+const formatTime = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
 /**
  * Settings → AI → Plans on this computer: Claude Code under TechTeam's own config home. The owner signs in once with

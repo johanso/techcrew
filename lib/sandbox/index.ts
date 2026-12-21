@@ -6,6 +6,7 @@ import { allowInstallScriptsOf, detectCommands, type SandboxCommands, type Sandb
 import { DEPENDENCY_FILE_MAX_BYTES } from "@/lib/sandbox/dependency-config";
 import { addPackageInSandbox, removeSandbox, runInSandbox } from "@/lib/sandbox/docker";
 import { getSandboxStatus } from "@/lib/sandbox/status";
+import { detectVerifyCommands, type VerifyCommand } from "@/lib/verify-config";
 
 /**
  * Agent sandboxes for a workspace's repository: detection of the commands, the agent runs and the Settings check.
@@ -39,14 +40,29 @@ export async function detectRepoCommands(workspace: RepoRef): Promise<SandboxCom
   return detectCommands(manifest?.content ?? null, rootFiles);
 }
 
+/** The default checks (Settings → Checks) for a repository, from its package.json scripts. Throws when GitHub can't be read. */
+export async function detectRepoVerifyCommands(token: string, repo: string, branch: string): Promise<VerifyCommand[]> {
+  const [manifest, rootFiles] = await Promise.all([getRepoFile(token, repo, "package.json", branch), listRootFiles(token, repo, branch)]);
+  return detectVerifyCommands(manifest?.content ?? null, rootFiles);
+}
+
 /** The volume a run's sandbox calls share, so dependencies install once per run. */
 export const runSandboxKey = (runId: number) => `run-${runId}`;
 
-/** Runs `command` on `ref` (a branch or commit) in the run's sandbox, installing dependencies first when needed. */
-export function runRepoCommand(input: { token: string; repo: string; ref: string; runId: number; install: string | null; allowScripts: boolean; command: string }) {
+/** Where a sandbox call's repository comes from: a gzip tarball with one top-level folder (GitHub's, or a worktree's). */
+export type RepoSource = () => Promise<ReadableStream<Uint8Array> | null>;
+
+/** The repository at `ref` (a branch or commit), as GitHub's tarball. */
+export const githubSource = (token: string, repo: string, ref: string): RepoSource => () => getRepoTarball(token, repo, ref);
+
+/**
+ * Runs `command` on `source` (the pushed commit, or the Builder's working copy: lib/git-workspace.ts worktreeArchive)
+ * in the run's sandbox, installing dependencies first when needed.
+ */
+export function runRepoCommand(input: { source: RepoSource; runId: number; /** A volume of its own (the merge gate's), instead of the run's. */ key?: string; install: string | null; allowScripts: boolean; command: string }) {
   return runInSandbox({
-    key: runSandboxKey(input.runId),
-    source: () => getRepoTarball(input.token, input.repo, input.ref),
+    key: input.key ?? runSandboxKey(input.runId),
+    source: input.source,
     install: input.install,
     allowScripts: input.allowScripts,
     command: input.command,
@@ -54,18 +70,24 @@ export function runRepoCommand(input: { token: string; repo: string; ref: string
 }
 
 /**
- * add_dependency: runs `command` (addDependencyCommand) on `ref` in a volume of its own (removed afterwards, so the
+ * add_dependency: runs `command` (addDependencyCommand) on `source` in a volume of its own (removed afterwards, so the
  * run's checkout and node_modules stay as they were) and returns `files` as npm left them.
  */
-export function addRepoDependency(input: { token: string; repo: string; ref: string; runId: number; command: string; files: string[] }) {
+export function addRepoDependency(input: { source: RepoSource; runId: number; command: string; files: string[] }) {
   return addPackageInSandbox({
     key: `deps-run-${input.runId}`,
-    source: () => getRepoTarball(input.token, input.repo, input.ref),
+    source: input.source,
     command: input.command,
     files: input.files,
     maxFileBytes: DEPENDENCY_FILE_MAX_BYTES,
   });
 }
+
+/** The merge gate's volume: one per workspace (the gate runs one merge at a time). */
+export const gateSandboxKey = (workspaceId: number) => `gate-${workspaceId}`;
+
+/** Frees the merge gate's volume. Never throws. */
+export const removeGateSandbox = (workspaceId: number) => removeSandbox(gateSandboxKey(workspaceId));
 
 /** Frees a run's sandbox volume once the run has ended. Never throws. */
 export function removeRunSandbox(runId: number) {

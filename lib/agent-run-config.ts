@@ -1,17 +1,19 @@
-import type { AgentKey, AgentProvider } from "@/lib/agent-config";
+import type { AgentKey, AgentProvider, TeamAgentKey } from "@/lib/agent-config";
 import type { BoardColumnId } from "@/lib/board-config";
 import type { CiState } from "@/lib/ci-gate";
 import type { CliKind, RunWaiting } from "@/lib/cli-agents-config";
-import type { Lesson } from "@/lib/memory-signals";
 
 /**
- * Agent pipeline vocabulary shared by the server (runtime, persistence) and the client (board, PR page, live process).
- * A run takes a card through six phases: analysis → development → review → approval → testing → merge.
- * In the review phase two agents work in parallel (Reviewer and Security), so a phase is not the same as an agent's
- * stage: `agent_runs.stage` stores the phase, the agent log (`agent_run_steps.stage`) and conversations the agent stage.
+ * Agent pipeline vocabulary shared by the server (runtime, persistence) and the client (board, Reports).
+ * A run takes a card through five phases: analysis (Planner) → development (Builder, then the CI gate) → testing
+ * (Tester) → review (Reviewer) → merge. Each phase has one agent, whose tool loop is its stage: `agent_runs.stage`
+ * stores the phase, the agent log (`agent_run_steps.stage`) and conversations the stage.
+ *
+ * Runs from before the restructure may carry the retired stages (security, approval) in their agent log, and the
+ * retired `approval` phase in `agent_runs.stage`: readers show them by name (LOGGED_STAGE_META) and never run them.
  */
 
-export const RUN_STAGES = ["analysis", "development", "review", "approval", "testing", "merge"] as const;
+export const RUN_STAGES = ["analysis", "development", "testing", "review", "merge"] as const;
 /** A pipeline phase. */
 export type RunStage = (typeof RUN_STAGES)[number];
 
@@ -19,45 +21,56 @@ export function isRunStage(value: unknown): value is RunStage {
   return typeof value === "string" && (RUN_STAGES as readonly string[]).includes(value);
 }
 
-/** Who works each phase and which board column the card sits in meanwhile. The first agent holds the card. */
-export const PHASE_META: Record<RunStage, { label: string; verb: string; column: BoardColumnId; agents: AgentKey[] }> = {
-  analysis: { label: "Analysis", verb: "Analyzing", column: "analysis", agents: ["analyst"] },
-  development: { label: "Development", verb: "Implementing", column: "in_development", agents: ["developer"] },
-  review: { label: "Review", verb: "Reviewing", column: "in_review", agents: ["reviewer", "security"] },
-  approval: { label: "Approval", verb: "Approving", column: "in_review", agents: ["lead"] },
+/** Who works each phase and which board column the card sits in meanwhile. */
+export const PHASE_META: Record<RunStage, { label: string; verb: string; column: BoardColumnId; agents: TeamAgentKey[] }> = {
+  analysis: { label: "Planning", verb: "Planning", column: "analysis", agents: ["analyst"] },
+  development: { label: "Development", verb: "Building", column: "in_development", agents: ["developer"] },
   testing: { label: "Testing", verb: "Testing", column: "testing", agents: ["tester"] },
-  merge: { label: "Merge", verb: "Merging", column: "testing", agents: [] },
+  review: { label: "Review", verb: "Reviewing", column: "in_review", agents: ["reviewer"] },
+  merge: { label: "Merge", verb: "Merging", column: "in_review", agents: [] },
 };
 
 /** One agent's tool loop in a run. Every agent has exactly one stage. */
-export const AGENT_STAGES = ["analysis", "development", "review", "security", "approval", "testing"] as const;
+export const AGENT_STAGES = ["analysis", "development", "testing", "review"] as const;
 export type AgentStage = (typeof AGENT_STAGES)[number];
 
 export function isAgentStage(value: unknown): value is AgentStage {
   return typeof value === "string" && (AGENT_STAGES as readonly string[]).includes(value);
 }
 
-export const STAGE_META: Record<AgentStage, { agent: AgentKey; phase: RunStage; label: string; verb: string }> = {
-  analysis: { agent: "analyst", phase: "analysis", label: "Analysis", verb: "Analyzing" },
-  development: { agent: "developer", phase: "development", label: "Development", verb: "Implementing" },
-  review: { agent: "reviewer", phase: "review", label: "Code review", verb: "Reviewing" },
-  security: { agent: "security", phase: "review", label: "Security review", verb: "Scanning" },
-  approval: { agent: "lead", phase: "approval", label: "Approval", verb: "Approving" },
+export const STAGE_META: Record<AgentStage, { agent: TeamAgentKey; phase: RunStage; label: string; verb: string }> = {
+  analysis: { agent: "analyst", phase: "analysis", label: "Planning", verb: "Planning" },
+  development: { agent: "developer", phase: "development", label: "Development", verb: "Building" },
   testing: { agent: "tester", phase: "testing", label: "Testing", verb: "Testing" },
+  review: { agent: "reviewer", phase: "review", label: "Review", verb: "Reviewing" },
+};
+
+/** Stages of the six-agent pipeline that older agent logs still hold. Never run. */
+export const RETIRED_STAGES = ["security", "approval"] as const;
+/** A stage an agent log row can name: a current one or a retired one. */
+export type LoggedStage = AgentStage | (typeof RETIRED_STAGES)[number];
+
+export function isLoggedStage(value: unknown): value is LoggedStage {
+  return isAgentStage(value) || (typeof value === "string" && (RETIRED_STAGES as readonly string[]).includes(value));
+}
+
+/** Names for every stage an agent log can show; `phase` is null for a retired stage whose phase is gone. */
+export const LOGGED_STAGE_META: Record<LoggedStage, { agent: AgentKey; phase: RunStage | null; label: string; verb: string }> = {
+  ...STAGE_META,
+  security: { agent: "security", phase: null, label: "Security review", verb: "Scanning" },
+  approval: { agent: "lead", phase: null, label: "Approval", verb: "Approving" },
 };
 
 /** The stage an agent works in. */
-export const AGENT_STAGE: Record<AgentKey, AgentStage> = {
+export const AGENT_STAGE: Record<TeamAgentKey, AgentStage> = {
   analyst: "analysis",
   developer: "development",
-  reviewer: "review",
-  security: "security",
-  lead: "approval",
   tester: "testing",
+  reviewer: "review",
 };
 
 /** Agents still working in `phase`: its agents minus those whose stage already ended (result or stop) this round. */
-export function workingAgents(phase: RunStage, endedStages: readonly AgentStage[]): AgentKey[] {
+export function workingAgents(phase: RunStage, endedStages: readonly string[]): TeamAgentKey[] {
   return PHASE_META[phase].agents.filter((agent) => !endedStages.includes(AGENT_STAGE[agent]));
 }
 
@@ -73,6 +86,7 @@ export const TOOL_LABEL: Record<string, string> = {
   get_checks: "Checked CI",
   search_skill: "Searched skill",
   read_skill: "Read skill",
+  // search_memory / read_memory: tools of the removed Brain, kept so older agent logs still render.
   search_memory: "Searched memory",
   read_memory: "Read memory",
   list_references: "Listed references",
@@ -82,6 +96,7 @@ export const TOOL_LABEL: Record<string, string> = {
   run_command: "Ran",
   add_dependency: "Added a package",
   merge_default_branch: "Merged the default branch",
+  // read_conflict and resolve_conflict: tools before the local worktree, kept for older agent logs.
   read_conflict: "Read a conflict",
   resolve_conflict: "Resolved a conflict",
   finish_merge: "Finished the merge",
@@ -98,7 +113,7 @@ export const RUN_STATUSES = [
   // Approved and tested; the pull request waits for the user to merge it (manual merge, or not low risk).
   "awaiting_merge",
   "completed",
-  // The analyst needs a human answer before work can start.
+  // The Planner needs a human answer before work can start.
   "needs_info",
   "failed",
   "cancelled",
@@ -116,68 +131,84 @@ export function isActiveRun(status: RunStatus) {
   return ACTIVE_RUN_STATUSES.includes(status);
 }
 
-/** Development rounds allowed after the first when the Lead or the tests send the work back. */
+/** Development rounds allowed after the first when CI, the Tester or the Reviewer send the work back. */
 export const MAX_REWORK_ROUNDS = 2;
 
 export const MAX_TURNS_MIN = 3;
 export const MAX_TURNS_MAX = 100;
 
-/** Longest answer to the analyst's question; it goes into every later agent prompt for the card. */
+/** Longest answer to the Planner's question; it goes into every later agent prompt for the card. */
 export const ANSWER_MAX = 2000;
 
 /** Validates an answer to the analyst's question (server action input). */
 export function parseAnswer(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
   const value = typeof raw === "string" ? raw.trim() : "";
-  if (!value) return { ok: false, error: "Write an answer for the analyst." };
+  if (!value) return { ok: false, error: "Write an answer for the Planner." };
   if (value.length > ANSWER_MAX) return { ok: false, error: `Keep the answer under ${ANSWER_MAX} characters.` };
   return { ok: true, value };
 }
 
 // ── Stage results (stored as jsonb on agent_runs) ──────────────────────────────
 
+export const DIFFICULTIES = ["easy", "medium", "hard"] as const;
+/** The Planner's rating of a card: it picks the Builder's model tier and whether the review gets a security pass. */
+export type Difficulty = (typeof DIFFICULTIES)[number];
+
+export function isDifficulty(value: unknown): value is Difficulty {
+  return typeof value === "string" && (DIFFICULTIES as readonly string[]).includes(value);
+}
+
+/** The Planner's result (stored in `agent_runs.brief`; the name predates the Planner). */
 export type AnalystBrief = {
   decision: "ready" | "needs_info";
   summary: string;
+  /** A checklist: each item specific and checkable (the Tester maps each to its proof). */
   acceptanceCriteria: string[];
   plan: string[];
   relevantFiles: string[];
-  /** Extra guidance for the developer. */
+  /** Extra guidance for the Builder. */
   developerNotes: string;
-  /** The card's references the developer must follow, each with what it's for (absent on briefs before v0.7). */
+  /** The card's references the Builder must follow, each with what it's for (absent on briefs before v0.7). */
   references?: string[];
-  /** What the analyst needs answered (decision = needs_info). */
+  /** What the Planner needs answered (decision = needs_info). */
   question: string;
-};
-
-export type ReviewFinding = { severity: "blocker" | "major" | "minor"; path: string; detail: string };
-
-export type ReviewReport = {
-  verdict: "approve" | "request_changes";
-  summary: string;
-  findings: ReviewFinding[];
-  /** The Reviewer ran out of turns without a verdict: the pipeline wrote this one (outOfTurnsReview). */
-  incomplete?: boolean;
-};
-
-export const SECURITY_SEVERITIES = ["critical", "high", "medium", "low"] as const;
-export type SecuritySeverity = (typeof SECURITY_SEVERITIES)[number];
-export const SECURITY_CATEGORIES = ["secrets", "injection", "permissions", "dependencies", "other"] as const;
-export type SecurityCategory = (typeof SECURITY_CATEGORIES)[number];
-
-export type SecurityFinding = { severity: SecuritySeverity; category: SecurityCategory; path: string; detail: string };
-
-export type SecurityReport = {
-  verdict: "pass" | "issues";
-  summary: string;
-  findings: SecurityFinding[];
-  /** Security ran out of turns without a report: the pipeline wrote this one (outOfTurnsSecurity). */
-  incomplete?: boolean;
+  /** Absent on briefs from before the Planner: those runs build on the configured model (medium). */
+  difficulty?: Difficulty;
+  difficultyReason?: string;
 };
 
 /**
- * The Developer's result (its finish tool, submit_work). `complete: false` with `remaining`: the work stopped short (the
- * Developer said so, or it ran out of turns and the pipeline wrote the result, `outOfTurns`); the Lead sends it back.
- * Results from before these fields existed have neither: read `complete === false`, never `!complete`.
+ * The six-agent pipeline's Reviewer verdict (`agent_runs.review`). Unused since the restructure: the Reviewer's report
+ * is ReviewerReport in `agent_runs.reviewer_report`. Kept for the type of the old column.
+ */
+export type ReviewReport = {
+  verdict: "approve" | "request_changes";
+  summary: string;
+  findings: { severity: "blocker" | "major" | "minor"; path: string; detail: string }[];
+  incomplete?: boolean;
+};
+
+/** The retired Security agent's report (`agent_runs.security_report`), kept for the type of the old column. */
+export type SecurityReport = {
+  verdict: "pass" | "issues";
+  summary: string;
+  findings: { severity: "critical" | "high" | "medium" | "low"; category: string; path: string; detail: string }[];
+  incomplete?: boolean;
+};
+
+/** The retired Lead's decision (`agent_runs.approval`), kept for the type of the old column. */
+export type LeadDecision = {
+  decision: "approve" | "request_changes";
+  risk: RiskLevel;
+  riskReasons: string[];
+  summary: string;
+  requiredChanges: { source: string; path: string; detail: string }[];
+};
+
+/**
+ * The Builder's result (its finish tool, submit_work). `complete: false` with `remaining`: the work stopped short (the
+ * Builder said so, or it ran out of turns and the pipeline wrote the result, `outOfTurns`); the Tester and the Reviewer
+ * see it. Results from before these fields existed have neither: read `complete === false`, never `!complete`.
  */
 export type WorkResult = {
   summary: string;
@@ -192,28 +223,118 @@ export type WorkResult = {
 export const RISK_LEVELS = ["low", "medium", "high"] as const;
 export type RiskLevel = (typeof RISK_LEVELS)[number];
 
-export type RequiredChange = { source: "reviewer" | "security" | "lead"; path: string; detail: string };
-
-/** The Lead's call after both reviews: approve or rework, and how risky the change is (final, after riskFloor). */
-export type LeadDecision = {
-  decision: "approve" | "request_changes";
-  risk: RiskLevel;
-  riskReasons: string[];
-  summary: string;
-  requiredChanges: RequiredChange[];
-  /**
-   * What the Lead suggests the next agent should know, as its finish tool reported it. They become Brain signals
-   * (recordApproval) and are never stored with the decision: a refused one must not be kept anywhere.
-   */
-  lessons?: Lesson[];
-};
-
 export type TestCheck = { name: string; passed: boolean; detail: string };
 
+export const GAP_SEVERITIES = ["high", "medium", "low"] as const;
+export type GapSeverity = (typeof GAP_SEVERITIES)[number];
+
+/** One acceptance criterion and what proves it: a test or check by name, or "none" (`proven` false). */
+export type CriterionEvidence = { criterion: string; evidence: string; proven: boolean };
+/** One of the workspace's verify commands as the Tester ran it on the pushed commit. */
+export type VerifyRun = { label: string; passed: boolean; detail: string };
+export type TestGap = { severity: GapSeverity; detail: string };
+
+/**
+ * The Tester's report. `checks` are the automated pre-checks and anything else it checked (browser, static);
+ * `criteria`, `verify` and `gaps` are absent on reports from before the restructure.
+ */
 export type TestReport = {
   verdict: "pass" | "fail";
   summary: string;
   checks: TestCheck[];
+  criteria?: CriterionEvidence[];
+  verify?: VerifyRun[];
+  gaps?: TestGap[];
+};
+
+/**
+ * The verdict code gives the Tester's report: a fail, any failed check, any failed or missing verify command
+ * (`required`: the workspace's commands, when the Tester could run them) or a high gap is a fail, whatever the Tester
+ * said. Returns the report with its final verdict and a check per verify command it never reported.
+ */
+export function finalTestReport(report: TestReport, required: readonly string[]): TestReport {
+  const reported = new Set((report.verify ?? []).map((run) => run.label.trim().toLowerCase()));
+  const missing: TestCheck[] = required
+    .filter((label) => !reported.has(label.trim().toLowerCase()))
+    .map((label) => ({ name: `Verify: ${label}`, passed: false, detail: "The Tester didn't report running this check." }));
+  const checks = [...missing, ...report.checks];
+  const failed =
+    report.verdict === "fail" ||
+    checks.some((check) => !check.passed) ||
+    (report.verify ?? []).some((run) => !run.passed) ||
+    (report.gaps ?? []).some((gap) => gap.severity === "high");
+  return { ...report, checks, verdict: failed ? "fail" : "pass" };
+}
+
+export const FINDING_CATEGORIES = ["correctness", "security", "scope", "tests"] as const;
+export type FindingCategory = (typeof FINDING_CATEGORIES)[number];
+export const FINDING_SEVERITIES = ["blocker", "should", "nit"] as const;
+export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
+export const PRIOR_FINDING_STATUSES = ["fixed", "not_fixed", "no_longer_applies"] as const;
+export type PriorFindingStatus = (typeof PRIOR_FINDING_STATUSES)[number];
+
+export type ReviewFinding = {
+  /** Stable across rounds: a re-review reports on it by this id. */
+  id: string;
+  category: FindingCategory;
+  severity: FindingSeverity;
+  file: string;
+  line: number | null;
+  evidence: string;
+  fix: string;
+};
+
+export type PriorFinding = { id: string; status: PriorFindingStatus; evidence: string };
+
+/**
+ * The Reviewer's report (`agent_runs.reviewer_report`): correctness, security, scope and tests in one review. `risk` is
+ * final (raised to riskFloor) and `verdict` is the decision code made (reviewDecision), not only what the model said.
+ */
+export type ReviewerReport = {
+  verdict: "approve" | "request_changes";
+  risk: RiskLevel;
+  riskReasons: string[];
+  summary: string;
+  priorFindings: PriorFinding[];
+  findings: ReviewFinding[];
+  security: { areasChecked: string[]; summary: string };
+};
+
+/**
+ * What sends the work back: a blocker finding, or an earlier finding the Reviewer says is still not fixed (a blocker
+ * again, under its original id). `should` and `nit` never do; a request for changes without one is an approval with
+ * notes. Pure: the Reviewer's verdict is advice, this is the rule.
+ */
+export function reviewDecision(report: Pick<ReviewerReport, "findings" | "priorFindings">): {
+  verdict: "approve" | "request_changes";
+  blockers: { id: string; file: string; line: number | null; detail: string }[];
+} {
+  const blockers = [
+    ...report.priorFindings
+      .filter((prior) => prior.status === "not_fixed")
+      .map((prior) => ({ id: prior.id, file: "", line: null, detail: `Still not fixed: ${prior.evidence}` })),
+    ...report.findings
+      .filter((finding) => finding.severity === "blocker")
+      .map((finding) => ({ id: finding.id, file: finding.file, line: finding.line, detail: `${finding.evidence} Fix: ${finding.fix}` })),
+  ];
+  return { verdict: blockers.length ? "request_changes" : "approve", blockers };
+}
+
+/** A blocker as one line for the Builder's brief and the PR comment. */
+export function blockerLine(blocker: { id: string; file: string; line: number | null; detail: string }) {
+  const where = blocker.file ? ` ${blocker.file}${blocker.line ? `:${blocker.line}` : ""}` : "";
+  return `[${blocker.id}]${where}: ${blocker.detail}`;
+}
+
+/** The security-only pass (lib/security-checklist.ts) that runs before the review of a sensitive or hard change. */
+export type SecurityPassFinding = { severity: "critical" | "high"; file: string; line: number | null; issue: string; fix: string };
+export type SecurityPass = {
+  round: number;
+  /** false: it was due but couldn't run (no API key on this computer, or the call failed); `summary` says why. */
+  ran: boolean;
+  reasons: string[];
+  summary: string;
+  findings: SecurityPassFinding[];
 };
 
 /** Why a run stopped, as data the UI can act on (alongside the `error` text). */
@@ -225,25 +346,42 @@ export type RunFailure =
   | { kind: "interrupted" };
 
 /** What a board card shows about its latest run. */
+/** The pull request's verdicts on the card (what the removed Pull Requests page listed): Tests, Review, Risk, the merge gate and the last merge error. */
+export type BoardCardPullRequest = {
+  number: number;
+  url: string;
+  gate: string | null;
+  testStatus: "pending" | "passed" | "failed";
+  reviewStatus: "pending" | "approved" | "changes_requested";
+  risk: RiskLevel | null;
+  mergeError: string | null;
+};
+
 export type BoardCardRun = {
   id: number;
   status: RunStatus;
   stage: RunStage | null;
   error: string | null;
   failure: RunFailure | null;
-  pullRequest: { number: number; url: string } | null;
+  /** `gate`: what the merge gate last saw ("Checks passed on current main", "Not verified: …"); null before one ran. */
+  pullRequest: BoardCardPullRequest | null;
   /** CI on the current round's push ("waiting" while the gate holds the card in development); null before the PR. */
   ci: CiState | null;
   /** The public URL of the run's preview while it's running (Settings → Sandbox → Previews), else null. */
   preview: string | null;
   /** What the run waits for outside itself (the owner's plan to reset), else null. */
   waiting: RunWaiting | null;
+  /** The Planner's rating, once it planned the card. */
+  difficulty: Difficulty | null;
 };
 
 // ── Risk and merging ───────────────────────────────────────────────────────────
 
 /** What the diff touches, measured on GitHub (not reported by an agent). */
 export type DiffFacts = { paths: string[]; changedLines: number };
+
+/** A finding of the deterministic diff scan (lib/diff-scan.ts). */
+export type DiffScanFinding = { rule: string; severity: "high" | "medium"; path: string; line: number | null; title: string };
 
 // Paths whose changes deserve the owner's eyes whatever the agents say.
 const SENSITIVE_PATHS: { pattern: RegExp; reason: string }[] = [
@@ -260,17 +398,28 @@ const SENSITIVE_PATHS: { pattern: RegExp; reason: string }[] = [
   { pattern: /(^|\/)(\.github\/|\.gitlab-ci|dockerfile|docker-compose|[^/]*\.tf$)/i, reason: "Changes CI or infrastructure." },
 ];
 
+/** Why these paths are sensitive (one reason per kind of path), or nothing. */
+export function sensitivePathReasons(paths: readonly string[]): string[] {
+  return SENSITIVE_PATHS.filter(({ pattern }) => paths.some((path) => pattern.test(path))).map(({ reason }) => reason);
+}
+
+/** Whether the review starts with a security-only pass: the diff touches a sensitive path, or the card is hard. */
+export function securityPassReasons(paths: readonly string[], difficulty: Difficulty | null): string[] {
+  const reasons = sensitivePathReasons(paths);
+  return difficulty === "hard" ? [...reasons, "The Planner rated the card hard."] : reasons;
+}
+
 const BIG_CHANGE_FILES = 10;
 const BIG_CHANGE_LINES = 400;
 
 /**
- * The lowest risk a change can have, from facts the Lead can't talk away: the Security report's worst finding, what
- * the diff touches, and a review that never finished (an agent ran out of turns). The Lead may rate higher, never lower.
+ * The lowest risk a change can have, from facts no model can talk away: what the diff touches and how big it is, what
+ * the deterministic diff scan found and what the security pass reported. The Reviewer may rate higher, never lower.
  */
 export function riskFloor(
-  security: SecurityReport | null,
   diff: DiffFacts | null,
-  review: ReviewReport | null = null
+  scan: readonly DiffScanFinding[] = [],
+  securityPass: SecurityPass | null = null
 ): { risk: RiskLevel; reasons: string[] } {
   const reasons: string[] = [];
   let risk: RiskLevel = "low";
@@ -279,16 +428,13 @@ export function riskFloor(
     if (!reasons.includes(reason)) reasons.push(reason);
   };
 
-  const severities = new Set(security?.findings.map((f) => f.severity));
-  if (severities.has("critical") || severities.has("high")) raise("high", "Security reported a critical or high finding.");
-  else if (severities.has("medium")) raise("medium", "Security reported a medium finding.");
-  if (security?.incomplete) raise("medium", "The security review didn't finish.");
-  if (review?.incomplete) raise("medium", "The code review didn't finish.");
+  if (scan.some((f) => f.severity === "high")) raise("high", "The diff scan found a likely secret or a dangerous pattern.");
+  else if (scan.length) raise("medium", "The diff scan found a risky pattern.");
+  if (securityPass?.findings.length) raise("high", "The security pass reported an exploitable issue.");
+  else if (securityPass && !securityPass.ran) raise("medium", "The security pass couldn't run.");
 
   if (diff) {
-    for (const { pattern, reason } of SENSITIVE_PATHS) {
-      if (diff.paths.some((path) => pattern.test(path))) raise("medium", reason);
-    }
+    for (const reason of sensitivePathReasons(diff.paths)) raise("medium", reason);
     if (diff.paths.length > BIG_CHANGE_FILES || diff.changedLines > BIG_CHANGE_LINES) {
       raise("medium", `Large change: ${diff.paths.length} files, ${diff.changedLines} lines.`);
     }
@@ -296,12 +442,16 @@ export function riskFloor(
   return { risk, reasons };
 }
 
-/** The Lead's decision with its risk raised to the floor (reasons merged, the floor's first). */
-export function applyRiskFloor(decision: LeadDecision, floor: { risk: RiskLevel; reasons: string[] }): LeadDecision {
-  const higher = RISK_LEVELS.indexOf(floor.risk) > RISK_LEVELS.indexOf(decision.risk);
-  const reasons = higher ? [...floor.reasons, ...decision.riskReasons] : [...decision.riskReasons, ...floor.reasons];
-  return { ...decision, risk: higher ? floor.risk : decision.risk, riskReasons: [...new Set(reasons)] };
+/** A rating raised to the floor (reasons merged, the floor's first when it raised it). Never lowers. */
+export function applyRiskFloor<T extends { risk: RiskLevel; riskReasons: string[] }>(rated: T, floor: { risk: RiskLevel; reasons: string[] }): T {
+  const higher = RISK_LEVELS.indexOf(floor.risk) > RISK_LEVELS.indexOf(rated.risk);
+  const reasons = higher ? [...floor.reasons, ...rated.riskReasons] : [...rated.riskReasons, ...floor.reasons];
+  return { ...rated, risk: higher ? floor.risk : rated.risk, riskReasons: [...new Set(reasons)] };
 }
+
+/** What sent a round back to the Builder (`agent_runs.rework_causes`, one per round; Metrics counts them). */
+export const REWORK_CAUSES = ["ci", "tests", "review"] as const;
+export type ReworkCause = (typeof REWORK_CAUSES)[number];
 
 /** Settings → Agents → Merging. Stored as text in `workspaces.agent_merge_mode`. */
 export const MERGE_MODES = ["manual", "auto_low_risk", "auto"] as const;
@@ -316,8 +466,12 @@ export function parseMergeMode(value: unknown): MergeMode {
   return isMergeMode(value) ? value : "manual";
 }
 
-/** Whether an approved, tested pull request merges on its own or waits for the owner. */
-export function mergeDecision(mode: MergeMode, risk: RiskLevel): "auto" | "wait" {
+/**
+ * Whether a tested, approved pull request merges on its own or waits for the owner. Automatic modes also need the
+ * workspace to have verify commands (Settings → Checks): nothing may merge on its own with nothing run to check it.
+ */
+export function mergeDecision(mode: MergeMode, risk: RiskLevel, options: { hasVerifyCommands: boolean }): "auto" | "wait" {
+  if (!options.hasVerifyCommands) return "wait";
   if (mode === "auto") return "auto";
   if (mode === "auto_low_risk" && risk === "low") return "auto";
   return "wait";

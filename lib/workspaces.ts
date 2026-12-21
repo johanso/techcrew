@@ -8,8 +8,8 @@ import { db, workspaces, type NewWorkspace } from "@/db";
 import type { AgentProvider } from "@/lib/agent-config";
 import type { MergeMode } from "@/lib/agent-run-config";
 import { requireUser } from "@/lib/current-user";
-import type { MemoryMode } from "@/lib/memory-config";
 import type { StoredSandboxCommands } from "@/lib/sandbox/config";
+import type { VerifyCommand } from "@/lib/verify-config";
 
 export function listWorkspaces(ownerId: number) {
   return db.select().from(workspaces).where(eq(workspaces.ownerId, ownerId)).orderBy(desc(workspaces.createdAt));
@@ -38,6 +38,22 @@ export async function updateAgentAutomation(workspaceId: number, values: { agent
     .where(eq(workspaces.id, workspaceId));
 }
 
+/** Settings → Spending limits: the cap per card run and the optional monthly cap (null = none), in cents. */
+export async function updateCostCaps(workspaceId: number, values: { runCostCapCents: number; monthlyCostCapCents: number | null }) {
+  await db
+    .update(workspaces)
+    .set({ ...values, updatedAt: new Date() })
+    .where(eq(workspaces.id, workspaceId));
+}
+
+/** Settings → Checks: the commands agents run to prove a change works. Empty = not set up (null). */
+export async function updateVerifyCommands(workspaceId: number, commands: VerifyCommand[]) {
+  await db
+    .update(workspaces)
+    .set({ verifyCommands: commands.length > 0 ? commands : null, updatedAt: new Date() })
+    .where(eq(workspaces.id, workspaceId));
+}
+
 /** Settings → AI providers: switch to another company on its own when the current one runs out of credit. */
 export async function updateAutoFailover(workspaceId: number, enabled: boolean) {
   await db.update(workspaces).set({ aiAutoFailover: enabled, updatedAt: new Date() }).where(eq(workspaces.id, workspaceId));
@@ -49,14 +65,6 @@ export async function updateFallbackOrder(workspaceId: number, order: AgentProvi
 }
 
 /** Settings → Sandbox: the switch and the commands, saved together so a run never guesses them. */
-/** Brain → Settings: where the project's memory lives and automatic learning. The caller has already checked ownership. */
-export async function updateMemoryMode(workspaceId: number, values: { memoryMode: MemoryMode; memoryAutoLearn: boolean }) {
-  await db
-    .update(workspaces)
-    .set({ ...values, updatedAt: new Date() })
-    .where(eq(workspaces.id, workspaceId));
-}
-
 export async function updateSandbox(
   workspaceId: number,
   values: { sandboxEnabled: boolean; sandboxCommands: StoredSandboxCommands; sandboxPreview: boolean }

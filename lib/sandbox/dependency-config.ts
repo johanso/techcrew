@@ -127,7 +127,7 @@ export type DependencyChange =
   | { ok: false; error: string };
 
 /**
- * What to commit, from the files the sandbox read back (null: missing or too large): package.json must declare the
+ * What to write, from the files the sandbox read back (null: missing or too large): package.json must declare the
  * package in the right section, and the lockfile (when the repository has one) must pin it.
  */
 export function dependencyChange(request: DependencyRequest, plan: Extract<DependencyPlan, { ok: true }>, files: Record<string, string | null>): DependencyChange {
@@ -150,12 +150,12 @@ export function dependencyChange(request: DependencyRequest, plan: Extract<Depen
  * The agent's confirmation. The first line is all the agent log keeps (toolStep): our own words, the package and
  * the files, never npm's output.
  */
-export function dependencyReport(input: { request: DependencyRequest; change: Extract<DependencyChange, { ok: true }>; branch: string; commit: string | null }) {
+export function dependencyReport(input: { request: DependencyRequest; change: Extract<DependencyChange, { ok: true }>; changed: boolean }) {
   const { request, change } = input;
   const section = request.dev ? "devDependencies" : "dependencies";
   const label = `${request.name}@${change.version ?? change.range}`;
   const paths = change.files.map((file) => file.path).join(" and ");
-  if (!input.commit) return `${label} is already in ${section} ("${change.range}"); nothing changed, so nothing was committed.`;
-  return `Added ${label} to ${section} ("${change.range}"): committed ${paths} to ${input.branch} (${input.commit.slice(0, 7)}).
+  if (!input.changed) return `${label} is already in ${section} ("${change.range}"); nothing changed.`;
+  return `Added ${label} to ${section} ("${change.range}"): wrote ${paths} in your working copy (committed with the rest of your round).
 Import it where the code uses it. run_tests, run_build and run_command install it before they run.`;
 }

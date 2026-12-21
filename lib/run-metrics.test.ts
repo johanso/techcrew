@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CiResult } from "@/lib/ci-gate";
-import { formatRate, outcomeOf, parsePeriod, reworkCause, summarizeRuns, type MetricRun } from "@/lib/run-metrics";
+import { formatRate, outcomeOf, parsePeriod, reworkCause, summarizeByDifficulty, summarizeRuns, type MetricRun } from "@/lib/run-metrics";
 
 const ci = (round: number, state: CiResult["state"]): CiResult => ({ round, state, sha: "abc", total: 1, failing: [], preexisting: [] });
 const run = (overrides: Partial<MetricRun> = {}): MetricRun => ({
@@ -33,9 +33,14 @@ describe("outcomeOf", () => {
 });
 
 describe("reworkCause", () => {
-  it("blames CI first, then the Lead, then the tests", () => {
+  it("reads the cause each round recorded", () => {
+    const r = run({ reworkRounds: 3, ci: [ci(0, "failed"), ci(1, "passed"), ci(2, "passed")], reworkCauses: ["ci", "tests", "review"] });
+    expect([0, 1, 2].map((round) => reworkCause(r, round))).toEqual(["ci", "tests", "review"]);
+  });
+
+  it("derives older runs' causes: CI first, then the Lead (a review), then the tests", () => {
     const r = run({ reworkRounds: 3, ci: [ci(0, "failed"), ci(1, "passed"), ci(2, "passed")], leadSentBack: [1] });
-    expect([0, 1, 2].map((round) => reworkCause(r, round))).toEqual(["ci", "lead", "tests"]);
+    expect([0, 1, 2].map((round) => reworkCause(r, round))).toEqual(["ci", "review", "tests"]);
   });
 });
 
@@ -62,7 +67,7 @@ describe("summarizeRuns", () => {
     expect(m.delivered).toBe(2);
     expect(m.successRate).toBeCloseTo(2 / 3);
     expect(m.firstPassRate).toBe(0.5);
-    expect(m.reworkCauses).toEqual({ ci: 1, lead: 2, tests: 0 });
+    expect(m.reworkCauses).toEqual({ ci: 1, tests: 0, review: 2 });
     expect(m.ciDecided).toBe(3);
     expect(m.ciPassRate).toBeCloseTo(2 / 3);
     expect(m.totalCostMicros).toBe(1_000_000);
@@ -76,5 +81,21 @@ describe("summarizeRuns", () => {
     expect(m.planRuns).toBe(2);
     expect(m.totalCostMicros).toBe(240_000);
     expect(m.costPerDeliveredMicros).toBe(120_000);
+  });
+});
+
+describe("summarizeByDifficulty", () => {
+  it("lists every difficulty with its runs, delivery and price per delivered card", () => {
+    const rows = summarizeByDifficulty([
+      run({ difficulty: "easy", costMicros: 100_000 }),
+      run({ difficulty: "easy", status: "failed", costMicros: 60_000 }),
+      run({ difficulty: "hard", status: "awaiting_merge", costMicros: 900_000 }),
+      run({ difficulty: null, costMicros: 1 }),
+    ]);
+    expect(rows.map((row) => row.difficulty)).toEqual(["easy", "medium", "hard"]);
+    expect(rows[0]).toEqual({ difficulty: "easy", runs: 2, delivered: 1, failed: 1, costMicros: 160_000, successRate: 0.5, costPerDeliveredMicros: 160_000 });
+    expect(rows[1]).toMatchObject({ runs: 0, successRate: null, costPerDeliveredMicros: null });
+    expect(rows[2]).toMatchObject({ runs: 1, delivered: 1, costPerDeliveredMicros: 900_000 });
+    expect(summarizeRuns([run({ difficulty: "medium" })]).byDifficulty[1]!.runs).toBe(1);
   });
 });

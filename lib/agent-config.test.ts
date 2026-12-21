@@ -5,6 +5,7 @@ import {
   AGENT_KEYS,
   AGENT_ROLES,
   PROVIDER_IDS,
+  RETIRED_AGENT_KEYS,
   agentModel,
   agentModelFor,
   defaultProvider,
@@ -12,7 +13,10 @@ import {
   normalizeFallbackOrder,
   effectiveFallbackOrder,
   formatMicros,
+  isAgentKey,
+  isTeamAgentKey,
   roleDefaultModel,
+  staleDefaultDescription,
 } from "@/lib/agent-config";
 import { buildCatalog, findModel, modelProvider, parseCatalogResponse } from "@/lib/model-catalog-config";
 import { SEED_CATALOG } from "@/lib/model-seed";
@@ -36,9 +40,15 @@ describe("roles", () => {
     }
   });
 
-  it("starts the Tester on a fast model and the others on a balanced one", () => {
-    expect(AGENT_ROLES.tester.defaults.tier).toBe("fast");
-    for (const key of AGENT_KEYS.filter((k) => k !== "tester")) expect(AGENT_ROLES[key].defaults.tier, key).toBe("balanced");
+  it("is the four-agent team in pipeline order, with the retired roles still named", () => {
+    expect(AGENT_KEYS).toEqual(["analyst", "developer", "tester", "reviewer"]);
+    expect(AGENT_KEYS.map((key) => AGENT_ROLES[key].name)).toEqual(["Planner", "Builder", "Tester", "Reviewer"]);
+    expect(RETIRED_AGENT_KEYS.every((key) => isAgentKey(key) && !isTeamAgentKey(key))).toBe(true);
+    expect(AGENT_ROLES.lead.name).toBe("Lead");
+  });
+
+  it("starts the Planner and the Tester on a fast model, the Builder and the Reviewer on a balanced one", () => {
+    expect(AGENT_KEYS.map((key) => AGENT_ROLES[key].defaults.tier)).toEqual(["fast", "balanced", "fast", "balanced"]);
     expect(roleDefaultModel(live, "developer", "anthropic")).toBe("claude-sonnet-5-5");
     expect(roleDefaultModel(live, "tester", "anthropic")).toBe("claude-haiku-5-5");
     expect(roleDefaultModel(live, "developer", "openai")).toBe("gpt-6.1-terra");
@@ -46,13 +56,6 @@ describe("roles", () => {
     // OpenRouter defaults look at DeepSeek first.
     expect(roleDefaultModel(live, "developer", "openrouter")).toBe("deepseek/deepseek-v4-pro-0813");
     expect(roleDefaultModel(live, "tester", "openrouter")).toBe("deepseek/deepseek-v4.1-flash-1017");
-  });
-
-  it("keeps the reviewers that gate a merge read-only by default", () => {
-    const writes = ["code.write", "tests.write", "deps.manage", "pr.open", "pr.merge", "issues.create", "tests.run", "secrets.read"];
-    for (const key of ["security", "lead"] as const) {
-      expect(AGENT_ROLES[key].defaults.permissions.filter((permission) => writes.includes(permission)), key).toEqual([]);
-    }
   });
 });
 
@@ -75,12 +78,13 @@ describe("agentModelFor", () => {
   });
 
   it("uses the role default for an id no company takes", () => {
-    expect(agentModelFor(live, "analyst", "anthropic", "retired-model", {})).toBe("claude-sonnet-5-5");
+    expect(agentModelFor(live, "reviewer", "anthropic", "retired-model", {})).toBe("claude-sonnet-5-5");
+    expect(agentModelFor(live, "analyst", "anthropic", "retired-model", {})).toBe("claude-haiku-5-5");
   });
 
   it("moves to OpenRouter tier for tier", () => {
     expect(findModel(live, agentModelFor(live, "tester", "openrouter", "gpt-6-luna", {}))?.tier).toBe("fast");
-    expect(agentModelFor(live, "lead", "openai", "claude-sonnet-5-5", {})).toBe("gpt-6.1-terra");
+    expect(agentModelFor(live, "reviewer", "openai", "claude-sonnet-5-5", {})).toBe("gpt-6.1-terra");
   });
 
   it("ignores a remembered model from the wrong company", () => {
@@ -183,5 +187,24 @@ describe("effectiveFallbackOrder", () => {
   it("completes a partial order with the built-in one", () => {
     expect(effectiveFallbackOrder(["openrouter"])).toEqual(["openrouter", "openai", "anthropic"]);
     expect(effectiveFallbackOrder(null)).toEqual(["openai", "anthropic", "openrouter"]);
+  });
+});
+
+describe("staleDefaultDescription", () => {
+  it("moves each role's old default text to the current one", () => {
+    expect(staleDefaultDescription("tester", "Writes and runs tests, reproduces bugs and reports results on cards and pull requests.")).toBe(AGENT_ROLES.tester.defaults.description);
+    expect(staleDefaultDescription("reviewer", "Reviews pull requests for correctness, security and code quality before a human approves them.")).toBe(
+      AGENT_ROLES.reviewer.defaults.description
+    );
+    expect(staleDefaultDescription("analyst", "Breaks cards down into clear plans with acceptance criteria, risks and estimates before work starts.")).toBe(
+      AGENT_ROLES.analyst.defaults.description
+    );
+    expect(staleDefaultDescription("developer", "Implements planned cards on a branch and opens small, tested pull requests.")).toBe(AGENT_ROLES.developer.defaults.description);
+  });
+
+  it("leaves edited text, the current default and another role's text alone", () => {
+    expect(staleDefaultDescription("tester", "Writes and runs tests, reproduces bugs and reports results on cards and pull requests. Also nightly.")).toBeNull();
+    expect(staleDefaultDescription("tester", AGENT_ROLES.tester.defaults.description)).toBeNull();
+    expect(staleDefaultDescription("tester", "Implements planned cards on a branch and opens small, tested pull requests.")).toBeNull();
   });
 });

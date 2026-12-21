@@ -7,17 +7,19 @@ import { getRun } from "@/lib/agent-runs";
 import {
   beginStage,
   handleNeedsInfo,
+  mergeNeedsOwner,
   mergeTimedOut,
   notifyMerged,
   openPullRequest,
   pollCi,
   pollPreview,
   prepareBranch,
+  prepareWorkingCopy,
+  pushRound,
   readyToMerge,
-  recordApproval,
   recordReview,
-  recordSecurity,
   recordTestReport,
+  runSecurityPass,
   runStageTurn,
   saveBrief,
   settleOutOfTurns,
@@ -50,11 +52,11 @@ const MERGE_ATTEMPTS = 20;
 /**
  * One agent's stage: open it, then one durable step per model turn until the agent submits its result. A stage on the
  * owner's plan (a local CLI) runs a chunk of turns per step and counts them all. The last allowed turn asks for the
- * finish tool; an agent that still doesn't call it is settled by settleOutOfTurns (the Developer's commits go on
- * unfinished, a missing review becomes a failed check; otherwise the run stops).
+ * finish tool; an agent that still doesn't call it is settled by settleOutOfTurns (the Builder's commits go on
+ * unfinished; any other stage stops the run).
  * When the owner's plan runs out, the stage sleeps until it resets (free while it waits; Stop still cancels it) and
  * resumes the same CLI session, or starts over on the API key.
- * Step ids start with the stage, so two stages can run in parallel (Promise.all) without colliding.
+ * Step ids start with the stage and the round, so they stay unique across rework rounds.
  */
 async function runStage<S extends keyof StageResult>(
   step: Step,
@@ -148,8 +150,8 @@ const PREVIEW_MAX_POLLS = Math.ceil(PREVIEW_READY_TIMEOUT_MS / 1000 / PREVIEW_PO
 
 /**
  * The pull request's preview (Settings → Sandbox → Previews): one step to prepare and start it, then one step per
- * readiness check with a sleep in between, like the CI gate. A rework round restarts it on the new commit. Its
- * steps never throw, so a preview that fails leaves the run alone.
+ * readiness check with a sleep in between, like the CI gate, before the Tester opens it. A rework round restarts it
+ * on the new commit. Its steps never throw, so a preview that fails leaves the run alone.
  */
 async function runPreview(step: Step, runId: number, round: number) {
   const { polling } = await step.run(`preview-${round}-start`, () => startPreview(runId));
@@ -161,8 +163,8 @@ async function runPreview(step: Step, runId: number, round: number) {
 }
 
 /**
- * The agent pipeline for one board card: Analyst → Developer → CI → Reviewer and Security (in parallel) → Lead → Tester
- * → merge. A failing CI, the Lead or the tests can send the work back to the Developer up to MAX_REWORK_ROUNDS times.
+ * The agent pipeline for one board card: Planner → Builder → CI gate → Tester → Reviewer → merge. A failing CI, the
+ * Tester or the Reviewer's blockers send the work back to the Builder, up to MAX_REWORK_ROUNDS times.
  */
 export const agentTaskRun = inngest.createFunction(
   {
@@ -183,7 +185,7 @@ export const agentTaskRun = inngest.createFunction(
     const run = await step.run("load-run", () => getRun(runId));
     if (!run || run.status !== "queued") return { skipped: true };
 
-    // Analysis: the analyst decides whether the card can go to the developer.
+    // Planning: the Planner rates the card and decides whether it can go to the Builder.
     const brief = await runStage(step, runId, "analysis", 0);
     if (!brief) return { stopped: "analysis" };
     if (brief.decision === "needs_info") {
@@ -192,10 +194,32 @@ export const agentTaskRun = inngest.createFunction(
     }
     await step.run("save-brief", () => saveBrief(runId, brief));
 
+    // What sends a round back: stop when the rounds are used up, else start the next one.
+    const sendBack = async (round: number, cause: "ci" | "tests" | "review", exhausted: string) => {
+      if (round >= MAX_REWORK_ROUNDS) {
+        await step.run(`${cause}-exhausted`, () => stopRun(runId, exhausted, null));
+        return false;
+      }
+      await step.run(`rework-after-${cause}-${round}`, () => startRework(runId, round, cause));
+      return true;
+    };
+
     for (let round = 0; ; round++) {
       await step.run(`branch-${round}`, () => prepareBranch(runId));
+      // The Builder works in a local git worktree of the branch (lib/git-workspace.ts), fetched before each round.
+      const copy = await step.run(`worktree-${round}`, () => prepareWorkingCopy(runId));
+      if (!copy.ok) {
+        await step.run(`no-worktree-${round}`, () => stopRun(runId, copy.error, null, "failed", null, "development"));
+        return { stopped: "development" };
+      }
       const work = await runStage(step, runId, "development", round);
       if (!work) return { stopped: "development" };
+      // The round's changes become one commit on the agent branch (none when nothing changed).
+      const pushed = await step.run(`push-${round}`, () => pushRound(runId, work.summary));
+      if (!pushed.ok) {
+        await step.run(`push-failed-${round}`, () => stopRun(runId, pushed.error, null, "failed", null, "development"));
+        return { stopped: "push" };
+      }
 
       const pr = await step.run(`pull-request-${round}`, () => openPullRequest(runId, work));
       if (!pr.ok) {
@@ -203,74 +227,47 @@ export const agentTaskRun = inngest.createFunction(
         return { stopped: "pull-request" };
       }
 
-      // CI gate: a push that breaks the build goes back to the developer with the failures before anyone reviews it.
+      // CI gate: a push that breaks the build goes back to the Builder with the failures before anyone tests it.
       const ci = await waitForCi(step, runId, round);
       if (ci?.state === "failed") {
-        if (round >= MAX_REWORK_ROUNDS) {
-          await step.run("ci-exhausted", () =>
-            stopRun(
-              runId,
-              `CI still fails after ${MAX_REWORK_ROUNDS} rework rounds (${ci.failing.map((c) => c.name).join(", ")}). See PR #${pr.number}.`,
-              null
-            )
-          );
-          return { stopped: "ci" };
-        }
-        await step.run(`rework-after-ci-${round}`, () => startRework(runId, round, "ci"));
-        continue;
+        const names = ci.failing.map((c) => c.name).join(", ");
+        if (await sendBack(round, "ci", `CI still fails after ${MAX_REWORK_ROUNDS} rework rounds (${names}). See PR #${pr.number}.`)) continue;
+        return { stopped: "ci" };
       }
 
-      // Code review and security review read the same pull request at the same time; each turn is still its own step.
-      // The preview builds and starts alongside them, so it's ready for the Tester without holding up review.
-      const [review, security] = await Promise.all([
-        runStage(step, runId, "review", round, work),
-        runStage(step, runId, "security", round, work),
-        runPreview(step, runId, round),
-      ]);
-      if (!review || !security) return { stopped: "review" };
-      await step.run(`record-review-${round}`, () => recordReview(runId, review));
-      await step.run(`record-security-${round}`, () => recordSecurity(runId, security));
-
-      const lead = await runStage(step, runId, "approval", round, work);
-      if (!lead) return { stopped: "approval" };
-      const approval = await step.run(`record-approval-${round}`, () => recordApproval(runId, lead));
-      if (approval.decision === "request_changes") {
-        if (round >= MAX_REWORK_ROUNDS) {
-          await step.run("approval-exhausted", () =>
-            stopRun(runId, `The Lead still requests changes after ${MAX_REWORK_ROUNDS} rework rounds. See PR #${pr.number}.`, null)
-          );
-          return { stopped: "approval" };
-        }
-        await step.run(`rework-after-approval-${round}`, () => startRework(runId, round, "lead"));
-        continue;
-      }
-
+      // The preview builds and starts first, so the Tester can open it (no preview: nothing to wait for).
+      await runPreview(step, runId, round);
       const tested = await runStage(step, runId, "testing", round, work);
       if (!tested) return { stopped: "testing" };
       const report = await step.run(`record-test-${round}`, () => recordTestReport(runId, tested, work));
       if (report.verdict === "fail") {
-        if (round >= MAX_REWORK_ROUNDS) {
-          await step.run("tests-exhausted", () =>
-            stopRun(runId, `Verification still fails after ${MAX_REWORK_ROUNDS} rework rounds. See PR #${pr.number}.`, null)
-          );
-          return { stopped: "testing" };
-        }
-        await step.run(`rework-after-tests-${round}`, () => startRework(runId, round, "tests"));
-        continue;
+        if (await sendBack(round, "tests", `Verification still fails after ${MAX_REWORK_ROUNDS} rework rounds. See PR #${pr.number}.`)) continue;
+        return { stopped: "testing" };
+      }
+
+      // A sensitive or hard change gets a security-only pass first; its findings are facts in the Reviewer's brief.
+      await step.run(`security-pass-${round}`, () => runSecurityPass(runId));
+      const reviewed = await runStage(step, runId, "review", round, work);
+      if (!reviewed) return { stopped: "review" };
+      const review = await step.run(`record-review-${round}`, () => recordReview(runId, reviewed));
+      if (review.verdict === "request_changes") {
+        if (await sendBack(round, "review", `The Reviewer still finds blockers after ${MAX_REWORK_ROUNDS} rework rounds. See PR #${pr.number}.`)) continue;
+        return { stopped: "review" };
       }
       break;
     }
 
-    // Merge: automatic (Settings → Agents: always, or when the Lead rated it low risk) waits for GitHub and CI;
-    // otherwise it waits for the owner on the Pull Requests page.
+    // Merge: automatic (Settings → Agents: always, or when the change is low risk) waits for GitHub and CI;
+    // otherwise it waits for the owner on the board.
     const { autoMerge } = await step.run("ready-to-merge", () => readyToMerge(runId));
     if (!autoMerge) return { awaitingMerge: true };
     for (let attempt = 1; attempt <= MERGE_ATTEMPTS; attempt++) {
       const outcome = await step.run(`merge-${attempt}`, async () => {
         const pr = await getRunPullRequest(runId);
-        return pr ? mergeAgentPullRequest(pr) : { status: "error" as const, reason: "The run has no pull request." };
+        return pr ? mergeAgentPullRequest(pr, { automatic: true }) : { status: "error" as const, reason: "The run has no pull request." };
       });
       if (outcome.status !== "pending") {
+        if (outcome.status === "unverified") await step.run("merge-unverified", () => mergeNeedsOwner(runId, outcome.reason));
         if (outcome.status === "error") await step.run("merge-error", () => stopRun(runId, outcome.reason, null));
         if (outcome.status === "merged") await step.run("merged-notice", () => notifyMerged(runId));
         return { merge: outcome.status };

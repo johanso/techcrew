@@ -186,7 +186,7 @@ function LiveChip({ working, connected, idle }: { working: number; connected: bo
 }
 
 /**
- * AI Team: what the agents are doing, step by step. One block per card in flight; with nothing running, the six
+ * AI Team: what the agents are doing, step by step. One block per card in flight; with nothing running, the four
  * steps idle with what each one does. Live through <LiveTeamProvider> (no writes).
  */
 export function LiveProcess({ workspaceId }: { workspaceId: number }) {

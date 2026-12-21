@@ -21,7 +21,7 @@ import { AgentAvatar, UserInitial } from "@/components/dashboard/agent-avatar";
 import type { ActivityItem, ActivityKind } from "@/lib/activity";
 import { cn } from "@/lib/utils";
 
-/** Icon + tone per activity kind. Shared by the Overview, the Activity page and an agent's activity drawer. */
+/** Icon + tone per activity kind. Shared by the Reports page's History tab and an agent's activity drawer. */
 export const ACTIVITY_KIND: Record<ActivityKind, { icon: LucideIcon; tone: string }> = {
   joined: { icon: UserPlusIcon, tone: "text-brand-emphasis" },
   configured: { icon: SlidersHorizontalIcon, tone: "text-action" },
@@ -37,6 +37,7 @@ export const ACTIVITY_KIND: Record<ActivityKind, { icon: LucideIcon; tone: strin
   task_run: { icon: CpuIcon, tone: "text-action" },
   pull_request: { icon: GitPullRequestIcon, tone: "text-brand-emphasis" },
   issue_filed: { icon: BugIcon, tone: "text-error" },
+  // No longer produced (the Brain was removed); kept so older feed rows still render.
   memory: { icon: BrainIcon, tone: "text-brand-emphasis" },
 };
 

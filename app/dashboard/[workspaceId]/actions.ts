@@ -6,12 +6,12 @@ import { listNotifications, markNotificationsRead, type NotificationList } from 
 import { getOwnedWorkspace } from "@/lib/workspaces";
 
 async function authorize(workspaceId: number) {
-  const user = await requireUser(`/dashboard/${workspaceId}`);
+  const user = await requireUser(`/dashboard/${workspaceId}/board`);
   const workspace = await getOwnedWorkspace(user.id, workspaceId);
   return workspace ? { user, workspace } : null;
 }
 
-/** Live team status, polled by the AI Team page (cards, live process) and the Overview's AI team card while the page is open. Read-only. */
+/** Live team status, polled by the AI Team page's cards while the page is open. Read-only. */
 export async function getTeamStatusAction(workspaceId: number): Promise<TeamOverview | null> {
   const auth = await authorize(workspaceId);
   return auth ? getTeamOverview(auth.workspace) : null;

@@ -6,7 +6,6 @@ import { db, tasks, workspaces, type Task, type Workspace } from "@/db";
 import type { BoardCardRun } from "@/lib/agent-run-config";
 import { getLatestRuns } from "@/lib/agent-runs";
 import { getAgent, taskKeyPrefix, type AgentId } from "@/lib/agents";
-import { getPendingRejections } from "@/lib/memory-signals-store";
 import { deleteTaskReferences, getReferenceCounts } from "@/lib/references";
 import {
   DESCRIPTION_MAX,
@@ -37,8 +36,7 @@ function toBoardCard(
   task: Task,
   workspace: BoardWorkspace,
   run: BoardCardRun | null = null,
-  references = 0,
-  rejection: BoardCard["rejection"] = null
+  references = 0
 ): BoardCard {
   return {
     id: String(task.id),
@@ -58,23 +56,21 @@ function toBoardCard(
         ? { number: task.githubIssueNumber, url: task.githubIssueUrl, state: task.githubIssueState === "closed" ? "closed" : "open" }
         : null,
     references,
-    rejection,
   };
 }
 
 
 export async function getBoardData(workspace: BoardWorkspace): Promise<BoardData> {
-  const [rows, runs, references, rejections] = await Promise.all([
+  const [rows, runs, references] = await Promise.all([
     db.select().from(tasks).where(onBoard(workspace)).orderBy(asc(tasks.position), asc(tasks.id)),
     getLatestRuns(workspace.id),
     getReferenceCounts(workspace.id),
-    getPendingRejections(workspace.id),
   ]);
 
   const cards: BoardData["cards"] = {};
   const columns = emptyColumns();
   for (const row of rows) {
-    const card = toBoardCard(row, workspace, runs.get(row.id) ?? null, references.get(row.id) ?? 0, rejections.get(row.id) ?? null);
+    const card = toBoardCard(row, workspace, runs.get(row.id) ?? null, references.get(row.id) ?? 0);
     cards[card.id] = card;
     // Rows with an unknown status (e.g. a renamed column) fall back to Todo instead of disappearing.
     columns[isBoardColumnId(row.status) ? row.status : "todo"].push(card.id);
@@ -285,30 +281,14 @@ export async function getBoardCard(workspace: BoardWorkspace, taskId: number) {
     .from(tasks)
     .where(and(eq(tasks.id, taskId), onBoard(workspace)));
   if (!row) return null;
-  const [runs, references, rejections] = await Promise.all([getLatestRuns(workspace.id), getReferenceCounts(workspace.id), getPendingRejections(workspace.id)]);
-  return toBoardCard(row, workspace, runs.get(taskId) ?? null, references.get(taskId) ?? 0, rejections.get(taskId) ?? null);
+  const [runs, references] = await Promise.all([getLatestRuns(workspace.id), getReferenceCounts(workspace.id)]);
+  return toBoardCard(row, workspace, runs.get(taskId) ?? null, references.get(taskId) ?? 0);
 }
 
-/**
- * A card the agents file themselves (e.g. the tester after a failed merge), on top of Todo. When it mirrors a
- * GitHub issue the agent just opened, the issue fields are set so the next sync recognizes it instead of importing it.
- */
-export async function createAgentTask(
-  workspace: BoardWorkspace,
-  input: Pick<BoardCardInput, "type" | "title" | "description" | "priority" | "labels"> & {
-    github: { id: number; number: number; url: string; updatedAt: string } | null;
-  }
-) {
+/** A card the agents file themselves (e.g. the tester after a failed merge), on top of Todo, on the board only. */
+export async function createAgentTask(workspace: BoardWorkspace, input: Pick<BoardCardInput, "type" | "title" | "description" | "priority" | "labels">) {
   return db.transaction(async (tx) => {
     await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspace.id)).for("update");
-    if (input.github) {
-      // A sync may have imported the issue between its creation and this insert.
-      const [synced] = await tx
-        .select({ id: tasks.id, number: tasks.number })
-        .from(tasks)
-        .where(and(eq(tasks.workspaceId, workspace.id), eq(tasks.githubIssueId, input.github.id)));
-      if (synced) return synced;
-    }
     const [{ lastNumber }] = await tx.select({ lastNumber: max(tasks.number) }).from(tasks).where(eq(tasks.workspaceId, workspace.id));
     const [{ top }] = await tx
       .select({ top: min(tasks.position) })
@@ -326,15 +306,6 @@ export async function createAgentTask(
         labels: cleanLabels(input.labels),
         status: "todo",
         position: (top ?? 1) - 1,
-        ...(input.github
-          ? {
-              githubIssueId: input.github.id,
-              githubIssueNumber: input.github.number,
-              githubIssueUrl: input.github.url,
-              githubIssueState: "open",
-              githubUpdatedAt: new Date(input.github.updatedAt),
-            }
-          : {}),
       })
       .returning({ id: tasks.id, number: tasks.number });
     return created!;

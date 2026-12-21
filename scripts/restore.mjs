@@ -20,7 +20,7 @@ try {
     console.log(HELP);
     process.exit(0);
   }
-  if (args.positional.length !== 1 || args.out || args.withS3 || args.yes) throw new Error("Give exactly one archive file: npm run restore -- <archive.tar.gz>");
+  if (args.positional.length !== 1 || args.out || args.yes) throw new Error("Give exactly one archive file: npm run restore -- <archive.tar.gz>");
   await runRestore({
     env: process.env,
     archive: args.positional[0],

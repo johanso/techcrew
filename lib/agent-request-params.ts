@@ -1,5 +1,4 @@
 import type { AgentStage } from "@/lib/agent-run-config";
-import type { LibrarianJob } from "@/lib/memory-proposals";
 import type { CatalogModel, Effort } from "@/lib/model-catalog-config";
 
 export type { Effort };
@@ -56,17 +55,15 @@ export function modelKnobs(id: string, model: Pick<CatalogModel, "parameters" | 
 }
 
 /**
- * Effort per stage where it differs from the model's usual setting (null: leave it). The Lead weighs two reports and a
- * measured diff into one decision: low effort means fewer, more consolidated calls, and the risk floor and the reviews
- * guard the outcome. The stages that read and write code keep their effort: quality there is what the card pays for.
+ * Effort per stage where it differs from the model's usual setting (null: leave it). Every stage of the four-agent
+ * team reads or judges code, so none is lowered today: quality there is what the card pays for (the Planner saves by
+ * running on the fast tier instead, lib/team-models.ts). The table stays so a stage can be tuned without new plumbing.
  */
 export const STAGE_EFFORT: Record<AgentStage, Effort | null> = {
   analysis: null,
   development: null,
-  review: null,
-  security: null,
-  approval: "low",
   testing: null,
+  review: null,
 };
 
 /** The effort to request for this stage on this model, or null to send none (the stage keeps the default, or the model doesn't take it). */
@@ -102,23 +99,4 @@ export function claudeEffort(knobs: ModelKnobs, stage: AgentStage): Exclude<Effo
 export function openRouterRequestParams(knobs: ModelKnobs, stage: AgentStage) {
   const effort = stageEffort(knobs, stage);
   return effort ? { reasoning: { effort } } : {};
-}
-
-/**
- * The librarian's one structured call (lib/librarian-run.ts). Learning from short signals is routine extraction: low
- * effort where the model lists it. A bootstrap reads a repository once: the model's usual setting.
- */
-export const LIBRARIAN_EFFORT: Record<LibrarianJob, Effort | null> = { learn: "low", bootstrap: null };
-
-/** The effort to request from OpenAI or OpenRouter for a librarian job, or null to send none. */
-export function librarianEffort(knobs: ModelKnobs, job: LibrarianJob): Effort | null {
-  const wanted = LIBRARIAN_EFFORT[job];
-  return wanted && knobs.efforts?.includes(wanted) ? wanted : null;
-}
-
-/** The same for Claude's output_config.effort: medium unless the job asks for another one the model takes. */
-export function librarianClaudeEffort(knobs: ModelKnobs, job: LibrarianJob): Exclude<Effort, "none"> | null {
-  const effort = librarianEffort(knobs, job);
-  if (effort && effort !== "none") return effort;
-  return knobs.efforts?.includes(CLAUDE_EFFORT) ? CLAUDE_EFFORT : null;
 }

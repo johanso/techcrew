@@ -50,7 +50,7 @@ describe("activeRunsDecision", () => {
 
 describe("parseArgs", () => {
   it("reads the flags and positional arguments", () => {
-    expect(parseArgs(["--with-s3", "--yes", "--out", "x.tar.gz"])).toMatchObject({ withS3: true, yes: true, out: "x.tar.gz", help: false });
+    expect(parseArgs(["--yes", "--out", "x.tar.gz"])).toMatchObject({ yes: true, out: "x.tar.gz", help: false });
     expect(parseArgs(["--out=y.tar.gz"]).out).toBe("y.tar.gz");
     expect(parseArgs(["a.tar.gz", "--help"])).toMatchObject({ help: true, positional: ["a.tar.gz"] });
   });

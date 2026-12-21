@@ -1,14 +1,8 @@
-import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { OverviewView } from "@/components/dashboard/overview-view";
-import { getOverviewData } from "@/lib/overview";
-import { getSetupStatus } from "@/lib/setup";
-import { getDashboardContext } from "@/lib/workspaces";
+import { dashboardHref } from "@/components/dashboard/nav";
 
-export const metadata: Metadata = { title: "Overview" };
-
-export default async function OverviewPage({ params }: PageProps<"/dashboard/[workspaceId]">) {
-  const { user, workspace } = await getDashboardContext((await params).workspaceId);
-  const [data, setup] = await Promise.all([getOverviewData(workspace, user.id), getSetupStatus(user.id, workspace.id)]);
-  return <OverviewView userName={user.name} workspace={workspace} data={data} setup={setup} />;
+/** The workspace's home is its board; this stays so old links and notifications still land somewhere. */
+export default async function WorkspaceHomePage({ params }: PageProps<"/dashboard/[workspaceId]">) {
+  redirect(dashboardHref(Number((await params).workspaceId), "board"));
 }

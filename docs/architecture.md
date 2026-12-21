@@ -46,7 +46,7 @@ app/                         Routes (App Router)
   dashboard/                 /dashboard and /dashboard/[workspaceId]/…
     [workspaceId]/
       layout.tsx             Dashboard shell: sidebar + header; owner check
-      actions.ts             getTeamStatusAction (live team + live process), getNotificationsAction, markNotificationsReadAction
+      actions.ts             getTeamStatusAction (live team), getNotificationsAction, markNotificationsReadAction
       board/actions.ts       Board server actions
   workspaces/                Workspace picker and create flow
     actions.ts               createWorkspace, disconnectGithub
@@ -61,7 +61,7 @@ components/
   board/                     Kanban board, cards, columns, dialog, filters, GitHub sync UI, agent log panel,
                              out-of-credit notice
   ai-team/                   AI Team: agent cards (faces, live working state), configure dialog, trust, spend and
-                             skills panels, live process (six steps per card in flight), live team polling
+                             skills panels, live team polling
   skills/                    Agent skills UI: Settings library + upload, badges, findings, agent checkboxes
   settings/                  Settings forms: automation, API keys, Claude plan, fallback order, sandbox (commands + Test the sandbox)
   app-header.tsx, brand.tsx  Top bar for /workspaces pages; product mark + APP_NAME
@@ -89,8 +89,7 @@ lib/                         Server logic (most files start with `import "server
   reference-images.ts        Reference images as model input per provider, placeholders hydrated from local storage (pure)
   reference-pdf.ts           PDF text at upload (unpdf, page and character caps)
   agents.ts                  Agents persistence, team view, activity/spend ledger, task key prefix
-  agent-config.ts            Agent roles, permissions, models (shared client/server)
-  agent-trust.ts             Trust Score rule scan, incl. enabled skills' scan findings (pure)
+  agent-config.ts            Agent roles, defaults, models (shared client/server)
   agent-skills-config.ts     Agent skills vocabulary: types, loads, sources, limits, metadata keys, scan type (shared)
   agent-skills.ts            Skill library + assignments, ensureBuiltinSkills, the agent's skills for prompt and tools
   builtin-skills.ts          Built-ins: agent-skills/catalog.json + reading their files from disk
@@ -103,23 +102,30 @@ lib/                         Server logic (most files start with `import "server
   agent-ai.ts                Config AI (OpenAI, else Anthropic, else OpenRouter): instruction drafting, AI trust review
   agent-run-config.ts        Pipeline phases and agent stages, run statuses, report types, risk floor, merge
                              decision (shared client/server)
-  live-process.ts            Live process mapping: a run in flight → six steps (pure, shared client/server)
+  agent-doing.ts             The sentence on a working agent's card, from its latest tool call (pure, shared client/server)
   agent-runs.ts              agent_runs persistence, card placement, auto-pickup query
-  agent-pipeline.ts          Stage work: prompts, stage start/turns, branch, PR, review/security/approval/test recording
+  agent-pipeline.ts          Stage work (Planner → Builder → CI → Tester → security pass → Reviewer): prompts, stage
+                             start/turns and models, branch, PR, test and review recording (the rules + PR comments)
+  stage-results.ts           Pure: each stage's finish tool (strict schema) and how its arguments are read back
+  team-models.ts             Pure: the stage's model (Planner fast tier, Builder by difficulty, Reviewer ≠ Builder)
+  diff-scan.ts               Pure: deterministic scan of a diff's added lines for secrets and risky patterns
+  security-checklist.ts      Pure: the security pass's checklist, prompt, schema and parser
   agent-loop.ts              One model turn with function tools (OpenAI Responses, Anthropic Messages or OpenRouter
                              Chat Completions)
   agent-simulated.ts         Scripted agents for AGENTS_SIMULATED=true
-  agent-tools.ts             Agent tools on the GitHub API, gated by stage and permissions; search_skill/read_skill;
-                             list_references/read_reference; the merge tools
+  agent-tools.ts             Agent tools, chosen by the stage and the environment: the Builder's on its local worktree,
+                             the others' on the GitHub API; search_skill/read_skill; list_references/read_reference
   repo-paths.ts              Which paths agents may write (protected paths, manifests, lockfiles)
-  branch-merge.ts            merge_default_branch and conflict resolution through the Git Data API
-  merge-config.ts, diff3.ts  Pure: the merge's tree plan, rules, answers and briefs; the three-way line merge
+  worktree-paths.ts          A tool's path resolved inside the worktree (no link, nothing in .git)
+  git-workspace.ts           The Builder's git working copy: bare partial clone per workspace, worktree per run,
+                             sandbox tarball from the working tree, git merge, one commit + push per round, cleanup
+  git-workspace-config.ts    Pure: folders, git argv/env (token only in the environment), push target, merge rules
+  pull-request-continuation.ts  Pure: which open PR a new run continues, and the brief that says so
   pull-requests.ts           Agent PRs: merge, Tester follow-up on conflicts/failing builds, runs that continue a PR
                              (createCardRun), refresh, list
   openai.ts                  OpenAI client and cost accounting
   anthropic.ts               Anthropic client, cost accounting, tool schema conversion
   openrouter.ts              OpenRouter client (Chat Completions), routing rules, reported cost, out-of-credit
-  overview.ts                Overview data: stats and upcoming tasks from the board, recent work activity
   activity.ts                Workspace activity feed (agent_activity + cards people created)
   notifications.ts           Header bell: notify(), list, mark read
   workspace-icons.ts         Selectable workspace icons (shared client/server)
@@ -137,7 +143,7 @@ drizzle.config.ts            drizzle-kit config (public schema only)
 docs/                        This documentation
 drizzle/                     SQL migrations + snapshots (generated; 0000_baseline = schema as of 2026-11)
 test/                        Test helpers (server-only stand-in); tests live next to their modules (*.test.ts)
-scripts/                     doctor.mjs, start-local.mjs, local-db.mjs, backup.mjs, restore.mjs, import-s3.mjs, db-baseline.mjs,
+scripts/                     doctor.mjs, start-local.mjs, local-db.mjs, backup.mjs, restore.mjs, db-baseline.mjs,
                              sync-agent-skills.mjs, cli-isolation-check.mts (the npm run commands; logic in lib/doctor, lib/backup)
 deploy/                      setup.sh: prepares a fresh Ubuntu 24.04 VPS as the sandbox host (idempotent)
 agent-skills/                Built-in skills vendored at pinned commits (sources.json, catalog.json, <slug>/)
@@ -156,12 +162,12 @@ AGENTS.md / CLAUDE.md        Conventions for contributors and AI agents (CLAUDE.
 | `/sign-in/adopt` | pending sign-in | Asked once: adopt the database's existing data with this GitHub account, or create a separate account. |
 | `/workspaces` | signed in | Workspace picker — the landing page after sign-in. Redirects to `/workspaces/new` if you have none. |
 | `/workspaces/new` | signed in | Create a workspace. |
-| `/dashboard` | signed in | Redirects to the newest workspace's dashboard, or to `/workspaces/new`. |
-| `/dashboard/[workspaceId]` | owner | Overview. |
+| `/dashboard` | signed in | Redirects to the newest workspace's board, or to `/workspaces/new`. |
+| `/dashboard/[workspaceId]` | owner | Redirects to the board (the home). |
 | `/dashboard/[workspaceId]/board` | owner | Kanban board. `?log=<card id>` opens that card's agent log. |
-| `/dashboard/[workspaceId]/ai-team` | owner | AI Team: agents, configure dialog, trust score, spending, activity. |
-| `/dashboard/[workspaceId]/pull-requests` | owner | Agent pull requests (refreshed from GitHub on load), review/test verdicts, **Merge**. |
-| `/dashboard/[workspaceId]/activity` | owner | Workspace activity timeline (`?show=` for older events). |
+| `/dashboard/[workspaceId]/ai-team` | owner | AI Team: agents, configure dialog, spending, activity. |
+| `/dashboard/[workspaceId]/reports` | owner | Reports: `?tab=summary` (pipeline metrics, `?days=`) or `?tab=history` (activity timeline, `?show=` for older events). |
+| `/dashboard/[workspaceId]/pull-requests`, `/metrics`, `/activity` | owner | Redirects: the board, and Reports (summary / history, params carried over). |
 | `/dashboard/[workspaceId]/settings` | owner | Your account: profile (`#account`), AI (`#ai`: Claude plan on this computer, account keys, models, then this workspace's automatic switch and fallback order), spending across projects (`#usage`). This workspace: details (`#workspace`), automation (`#agents`), Sandbox (`#sandbox`), Agent skills summary (`#skills`). |
 
 "owner" = signed in **and** owner of that workspace; anything else is a 404.
@@ -182,8 +188,7 @@ AGENTS.md / CLAUDE.md        Conventions for contributors and AI agents (CLAUDE.
 | `app/workspaces/actions.ts` | `createWorkspace`, `disconnectGithub` |
 | `app/dashboard/[workspaceId]/actions.ts` | `getTeamStatusAction`, `getNotificationsAction`, `markNotificationsReadAction` |
 | `app/dashboard/[workspaceId]/board/actions.ts` | `createCardAction`, `updateCardAction`, `moveCardsAction`, `removeCardAction`, `runCardAction`, `answerCardAction`, `stopCardAction`, `mergeCardAction`, `switchProviderAndRetryAction`, `getRunLogAction`, `syncIssuesAction`, `getBoardAction` |
-| `app/dashboard/[workspaceId]/ai-team/actions.ts` | `saveAgentAction`, `scanAgentAction`, `generateAgentAction`, `setAgentSkillAction` |
-| `app/dashboard/[workspaceId]/pull-requests/actions.ts` | `mergePullRequestAction` |
+| `app/dashboard/[workspaceId]/ai-team/actions.ts` | `saveAgentAction`, `generateAgentAction`, `setAgentSkillAction` |
 | `app/dashboard/[workspaceId]/settings/actions.ts` | `saveAutomationAction`, `saveSandboxAction`, `checkSandboxAction`, `saveAutoFailoverAction`, `saveProviderKeyAction`, `removeProviderKeyAction`, `saveFallbackOrderAction`, `refreshModelsAction`, `claudePlanAction`, `savePlanLimitAction`, `inspectSkillAction`, `installSkillAction`, `saveSkillAssignmentsAction`, `deleteSkillAction` |
 
 Server Actions are POST endpoints. Each one re-checks the session and ownership itself; never assume the page that

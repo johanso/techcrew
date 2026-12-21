@@ -8,7 +8,91 @@ heading. See [Releasing](docs/roadmap.md#releasing).
 
 ## [Unreleased]
 
+### Changed
+- **Fewer screens**: the sidebar is now **Board, AI Team, Reports**. The Board is the home page (`/dashboard` and
+  `/dashboard/<id>` open it) and carries the "Get started" checklist while a step is open. **Reports** joins Metrics
+  (tab **Summary**, `?days=` kept) and Activity (tab **History**, `?show=` kept). A card's pull request now shows its
+  **Tests**, **Review** and **Risk** chips, the merge gate's line and the last merge error on the card itself. The
+  old `/pull-requests`, `/metrics` and `/activity` URLs redirect.
+- Existing agents whose description is still one of the previous defaults get the current one; edited descriptions
+  are never touched.
+
 ### Added
+- **The merge gate** (docs/improvement-plan.md part 3). Every merge, automatic or manual, now goes one at a time per
+  workspace and refuses a branch that changed after the Reviewer approved it. With checks and the sandbox, it merges the
+  current base into the reviewed commit in a temporary copy, runs every check there, and merges on GitHub pinned to that
+  commit; a conflict or failing check files the Tester's follow-up card. Without checks or sandbox, a manual merge says
+  "Not verified" and an automatic one waits for you. The result shows on the board card.
+  Migration 0027 adds `pull_requests.reviewed_head_sha` and `pull_requests.gate`.
+### Removed
+- The **Overview** page and the **Pull Requests** page (the board is home, and a card waiting for its merge shows the
+  pull request's Tests, Review, risk and merge gate). The AI Team page keeps its **Live process** (four steps), and its
+  four agents now sit in one row on desktop.
+- **The Brain** (project memory): the Brain page and its sidebar entry, notes, signals, the librarian and its
+  proposals, **Remember this** (card menu and agent log), the "Why was this rejected?" question, the memory settings,
+  the `memory-librarian` Inngest functions, the agents' `search_memory` / `read_memory` tools and Memory block, and the
+  GitHub helpers only the memory pull request used. Agents still never write `.techteam/`. The tables
+  (`memory_notes`, `memory_signals`, `memory_proposals`), the `workspaces.memory_*` columns and
+  `pull_requests.rejection_prompt` stay unused in the schema until a later migration drops them; older activity and
+  agent-log rows still render.
+
+### Changed
+- **A team of four: Planner, Builder, Tester, Reviewer** (docs/improvement-plan.md part 1). The pipeline is now
+  Planner → Builder → CI gate → Tester → Reviewer → merge; the Tester runs **before** the Reviewer. The stored keys stay
+  (`analyst`, `developer`, `tester`, `reviewer`), with new names, roles and default instructions. The board's columns
+  follow the order: Todo, Planning, In Development, Testing, In Review, Done (a PR waiting for your merge stays In
+  Review). The live process has four steps; AI Team shows four agents, two by two.
+  - **Planner**: writes the acceptance criteria as a checklist and rates the card's **difficulty** (easy, medium, hard,
+    with a reason). It always plans on its company's fast tier (on your Claude plan, the plan's model).
+  - **Builder**: its model follows the difficulty on an API key: easy → its company's fast tier, medium → the model
+    you configured, hard → the flagship. The run records the model and tier (`agent_runs.builder_model`, `builder_tier`).
+  - **Tester**: runs your verify commands on the pushed commit (sandbox on), maps every acceptance criterion to the test
+    that proves it (or "none") and lists the gaps. A failed or unreported verify command, a failed check or a high gap
+    is a fail, whatever it says. Its report is now always posted on the PR.
+  - **Reviewer**: one review for correctness, security, scope and tests with a strict report (findings with an id,
+    category, severity blocker / should / nit, file, line, evidence and fix; a security section; earlier findings
+    re-checked by id). Only a blocker, or an earlier finding still not fixed, sends the work back. When its model is the
+    one the Builder used, it reviews on another tier. It sets the PR's review status and risk.
+  - **Risk floor and security**: a deterministic scan of the diff (likely secrets, `.env` files, TLS off, `eval`, shell
+    or SQL built from interpolated values, raw HTML, CORS `*`) raises the risk floor and reaches the Reviewer as facts.
+    A diff that touches sensitive paths, or a hard card, first gets a **security pass**: one call without tools that
+    sees only the diff and a security checklist and reports only exploitable issues.
+  - **Out of turns**: a Reviewer that runs out of turns stops the run with a request for you (no approval without a
+    review); the Planner and the Tester stop it too.
+  - **Metrics**: rework causes are CI, the Tester and the Reviewer (recorded per round in `agent_runs.rework_causes`;
+    older runs' Lead send-backs count as the Reviewer), and a new **By difficulty** chart shows spend, delivered cards
+    and cost per delivered card for easy, medium and hard.
+  - Pull Requests shows **Tests** then **Review** chips; Merge needs the tests passed and the Reviewer's approval.
+  - Simulated mode and `npm run smoke` run the four stages.
+  - New columns (migration 0026, additive): `agent_runs.difficulty`, `builder_model`, `builder_tier`,
+    `reviewer_report`, `security_pass`, `rework_causes`. `agent_runs.review`, `security_report` and `approval` are no
+    longer written (dropped in a later migration).
+- **Two spending limits per workspace instead of six agent budgets.** Settings → Spending limits (`#limits`) sets the cost of one card's run (default $3) and an optional monthly limit. A run stops when it reaches either (the agent log says "This card reached its $3.00 cap." or "This workspace reached its monthly cap of $X."), and Run and auto pickup refuse while the month's limit is reached. Runs on your Claude plan are limited by turns, not money. The per-agent budget field, budget bars and "Over budget" status are gone; AI Team's Monthly spending tile shows the workspace total and, when set, "of $X". New columns `workspaces.run_cost_cap_cents` and `monthly_cost_cap_cents` (migration 0025); `agents.monthly_budget_cents` is unused and will be dropped later.
+- **The Developer works in a local git worktree.** One bare partial clone per workspace (`<data dir>/repos`) and one
+  worktree per run (`<data dir>/worktrees`): its file tools read and write files there without committing, and at the
+  end of each round its changes become **one commit** pushed to the run's `agent/…` branch (never the default branch;
+  nothing changed, no commit). `run_tests` / `run_build` / `run_command` test the working copy as it is now, and
+  `add_dependency` writes package.json and the lockfile into it. Merging the default branch is a real `git merge`:
+  conflicts are files with markers the Developer fixes with its normal tools, then `finish_merge`. git gets the token
+  only through its environment (never on argv, in a URL or in a config file). Worktrees are removed when a run ends and
+  by the run sweeper. git is required: without it the run stops with the reason.
+
+### Removed
+- **The Security and Lead agents.** No new rows; existing ones are kept for history and hidden from AI Team, the
+  Overview, the skills "Assign to" list and the pickers. Their past activity, agent logs and spend still show by name.
+  The parallel review, the approval stage and the Lead's lessons are gone; skill upload reviews are billed to the
+  Reviewer. Runs started before the change aren't migrated: a run that resumes past its old review stops with "run the
+  card again".
+- **The API merge**: `read_conflict`, `resolve_conflict`, `lib/branch-merge.ts`, `lib/merge-config.ts`, `lib/diff3.ts`
+  and the GitHub contents/Git Data helpers only they used. `agent_runs.pending_merge` is no longer read or written
+  (dropped in a later migration).
+- **The `cn` npm package and the S3 importer.** The shadcn primitives import `cn` from `@/lib/utils`; `npm run storage:import-s3`,
+  `npm run backup -- --with-s3` and `@aws-sdk/client-s3` are gone (the one-time migration from the hosted version is over;
+  `npm run doctor` still warns about leftover `S3_*` variables in `.env`).
+
+### Added
+- **System notifications.** The bell menu has **Notify me on this computer**: with the browser's permission, a pull request ready, a question for you, a failed or stopped run (spending limits included) and out of credit also show as a system notification while the tab is hidden, once each.
+- **Checks**: Settings → Checks holds the commands agents run to prove a change works (typecheck, lint, tests, build), prefilled from the repository's `package.json` when you create a workspace and editable, with **Detect from repository**. Automatic merge now needs at least one check: the automatic options are disabled until you add some, the server refuses them, and a pull request in an automatic workspace without checks waits for you. The Get started checklist gains "Tell agents how to check the project works". New column `workspaces.verify_commands` (migration 0024). Agents don't run the checks yet.
 - **The Brain, part A (foundation)**: a **Brain** page where you keep the notes your agents read before they work.
   Project notes live as files in the repository (`.techteam/memory/conventions.md`, the always-loaded core, and
   `notes/<name>.md`) or, if you prefer nothing added to the repository, as notes TechTeam keeps for you (**On this
@@ -40,6 +124,24 @@ heading. See [Releasing](docs/roadmap.md#releasing).
   without a model, key or budget. Migration `0023` adds
   `memory_proposals`, `workspaces.memory_auto_learn` and `memory_librarian` (included in backups): run
   `npm run db:migrate` (`npm run dev` applies it at start).
+
+### Changed
+- **An agent's tools come from its stage, not from per-agent permissions.** Every stage reads the repository; the
+  Developer writes and merges on its branch; the Reviewer, Security, the Lead and the Tester get the diff and the checks.
+  The environment adds the rest: with the sandbox on the Developer and the Tester run tests, builds and commands, and the
+  Developer may change dependencies (`add_dependency` and manifests; before, only with *Manage dependencies*, off by
+  default); with previews on the Tester gets the browser. The limits stay in the environment: protected paths
+  (`.github/workflows/`, `.env*`, `.git/`, `.techteam/`), the run's own branch, the lockfile rules, the sandbox and the
+  risk floor. A merge's follow-up card is now on the board only (no GitHub issue), and the Tester's test report is no
+  longer posted on the pull request (both were tied to permissions; the report was off by default).
+
+### Removed
+- **Per-agent permissions and the Trust Score**: the configure dialog's Permissions section, the Trust Score tile,
+  ring and card chip, **Scan again** and the AI trust review, the "assumes a permission" warning on skills
+  (`techteam-requires` is ignored) and the trust rescans when skills change. Uploaded skills keep their rule scan and AI
+  review, with findings shown on the skill. `agents.skills` (permissions), `agents.trust_score`, `trust_report`,
+  `trust_scanned_at` and `agent_skills.requires_permissions` are no longer read or written; they stay in the database
+  until a later migration drops them.
 
 ### Fixed
 - **An open redirect after sign-in.** A `next` such as `/<tab>/evil.example` passed the check, and browsers drop the tab

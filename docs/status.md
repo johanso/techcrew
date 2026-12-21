@@ -30,20 +30,18 @@ Where the project stands, what's not real yet, and what to tackle next. Last upd
 | Kanban board: columns, create/edit, drag and drop, search, filters | ✅ Real, persisted | `components/board`, `lib/board.ts` |
 | GitHub issue sync (auto + Refresh, close → Done) | ✅ Real | `lib/github-issues.ts` |
 | Remove task (soft delete) | ✅ Real | `removeCardAction` |
-| Answer the analyst's question from the card, its menu or the agent log (answer kept for later runs) | ✅ Real, verified with OpenAI | `components/board/answer-dialog.tsx`, `answerCardAction`, `agent_runs.answer` |
+| Answer the Planner's question from the card, its menu or the agent log (answer kept for later runs) | ✅ Real, verified with OpenAI (as the Analyst) | `components/board/answer-dialog.tsx`, `answerCardAction`, `agent_runs.answer` |
 | Agent log per card (tool calls, files changed, how each stage ended, cost) | ✅ Real (from runs started after it shipped) | `components/board/run-log-sheet.tsx`, `agent_run_steps` |
 | Out of credit: board notice, move agents to the other company and retry, optional automatic switch | ✅ Real (automatic switch not run end to end) | `components/board/credit-notice.tsx`, `lib/agent-pipeline.ts` |
-| Agent pipeline: Run / Stop, Analyst → Developer → Reviewer + Security (parallel) → Lead (approval + risk) → Tester → merge | ✅ Real (the v0.2 Security/Lead stages verified in simulated mode only), needs a key for each agent's company (OpenAI, Anthropic or OpenRouter; verified live with OpenAI on 2026-11-05 and with OpenRouter on 2026-11-19; the Claude path only against a local fake of the API). `AGENTS_SIMULATED=true` runs it with scripted agents | `lib/agent-pipeline.ts`, `lib/inngest/agent-run.ts` |
+| Agent pipeline: Run / Stop, Planner (difficulty) → Builder (model by difficulty) → CI gate → Tester (verify commands, criteria, gaps) → security pass on sensitive or hard changes → Reviewer (blockers, risk) → merge | 🟡 Code + unit tests; the four-agent team isn't verified in a run yet (simulated or live: docs/testing.md rows 99–106). The six-agent pipeline it replaced was verified live with OpenAI | `lib/inngest/agent-run.ts`, `lib/agent-pipeline.ts`, `lib/stage-results.ts`, `lib/team-models.ts`, `lib/diff-scan.ts`, `lib/security-checklist.ts` |
 | Auto pickup of Todo cards; manual, automatic-when-low-risk or automatic merge | ✅ Real | `lib/inngest/agent-pickup.ts`, `lib/agent-run-config.ts` (`mergeDecision`), `lib/pull-requests.ts` |
 | Follow-up card from the Tester on merge conflict / failing build | ✅ Real | `lib/pull-requests.ts` |
-| Running the follow-up card fixes the PR: continues on its branch, the Developer merges the default branch in and resolves conflicts (`merge_default_branch`, `read_conflict`, `resolve_conflict`, `finish_merge`) | 🟡 Code + unit tests (merge verified on a local git repository); not run against GitHub or in a live run yet | `lib/branch-merge.ts`, `lib/merge-config.ts`, `lib/diff3.ts`, `lib/pull-requests.ts` |
-| Overview page (stats, upcoming tasks, recent activity) | ✅ Real, from the board and the activity feed | `lib/overview.ts`, `lib/activity.ts` |
-| AI Team: six default agents with faces, configure dialog (permissions, skills), Trust Score, spending, activity drawer, live working state | ✅ Real, persisted | `components/ai-team`, `lib/agents.ts`, `public/agents` |
-| Agent skills: built-ins vendored by `npm run skills:sync` (modern-web-guidance, chrome-extensions, interface-design), uploads with validation + security scan + AI review, per-agent switches, `search_skill` / `read_skill` in every stage, always-loaded playbooks in the prompt, findings in the trust score | ✅ Real (server verified against the dev database with one real AI review; UI rendered with real data but not clicked through; a simulated run with skills not run end to end) | `agent-skills/`, `lib/agent-skills.ts`, `lib/skill-*.ts`, `components/skills`, `/settings/skills` |
-| Live process (AI Team page): the six steps of each card in flight, live polling | ✅ Real | `components/ai-team/live-process.tsx`, `lib/live-process.ts` |
-| AI drafting of instructions + AI-assisted trust scans | ✅ Real, needs an OpenAI, Anthropic or OpenRouter key (in that order) | `lib/agent-ai.ts` |
-| Pull Requests page (agent PRs, approval and test verdicts, risk, Merge) | ✅ Real | `components/pull-requests`, `lib/pull-requests.ts` |
-| Activity page (workspace timeline, incl. people's card moves, edits and removals) | ✅ Real | `lib/activity.ts`, `components/activity` |
+| Running the follow-up card fixes the PR: continues on its branch, the Builder merges the default branch in its local worktree and resolves conflicts (`merge_default_branch`, its file tools, `finish_merge`) | 🟡 Code + unit tests (on local git repositories); not run against GitHub or in a live run yet | `lib/git-workspace.ts`, `lib/git-workspace-config.ts`, `lib/pull-request-continuation.ts`, `lib/pull-requests.ts` |
+| AI Team: four default agents (Planner, Builder, Tester, Reviewer; the retired Security and Lead hidden) with faces, configure dialog (model, max turns, skills), spending, activity drawer, live working state | ✅ Real, persisted | `components/ai-team`, `lib/agents.ts`, `public/agents` |
+| Agent skills: built-ins vendored by `npm run skills:sync` (modern-web-guidance, chrome-extensions, interface-design), uploads with validation + security scan + AI review, per-agent switches, `search_skill` / `read_skill` in every stage, always-loaded playbooks in the prompt, findings shown on the skill | ✅ Real (server verified against the dev database with one real AI review; UI rendered with real data but not clicked through; a simulated run with skills not run end to end) | `agent-skills/`, `lib/agent-skills.ts`, `lib/skill-*.ts`, `components/skills`, `/settings/skills` |
+| AI drafting of instructions + AI review of uploaded skills | ✅ Real, needs an OpenAI, Anthropic or OpenRouter key (in that order) | `lib/agent-ai.ts` |
+| Pull request verdicts on the board card (Tests, Review, Risk chips, merge gate line, Merge) | ✅ Real | `components/board/agent-run-status.tsx`, `lib/pull-requests.ts` |
+| Reports page: Summary tab (metrics) and History tab (workspace timeline, incl. people's card moves, edits and removals) | ✅ Real | `lib/activity.ts`, `lib/metrics.ts`, `components/activity`, `components/metrics` |
 | Notifications (header bell): PR ready, merged, merge blocked, needs info, run stopped, out of credit, provider switched | ✅ Real (polled every 30 s) | `lib/notifications.ts`, `components/dashboard/notifications-menu.tsx` |
 | Settings page | ✅ Your account (profile, AI providers with account keys, spending across projects) and this workspace (automation, sandbox, skills) editable; account and workspace details read-only | `app/dashboard/[workspaceId]/settings` |
 | AI keys on the account, company and model per agent | ✅ Real (one account key serves every project; agents can mix OpenAI, Anthropic and OpenRouter; mixed run 50 with OpenAI + OpenRouter, Anthropic not in a mix yet) | `lib/ai-keys.ts`, `components/ai-team/agent-config-dialog.tsx` |
@@ -54,10 +52,7 @@ Where the project stands, what's not real yet, and what to tackle next. Last upd
 
 ## Dummy data and placeholders
 
-Each is marked in code with `⚠️ DUMMY DATA` or `⚠️ PLACEHOLDER`:
-
-- **Some permissions have no tool behind them**: Web research and Read environment secrets are
-  stored and scored but no agent tool exists for them (see [features.md](features.md#ai-team)).
+Each is marked in code with `⚠️ DUMMY DATA` or `⚠️ PLACEHOLDER`. None at the moment.
 
 ## Known limitations
 
@@ -77,8 +72,8 @@ Each is marked in code with `⚠️ DUMMY DATA` or `⚠️ PLACEHOLDER`:
 - **Cards created in the app are not created on GitHub.**
 - **No undo** for Remove task (the row is kept, but there's no UI to restore it).
 - **Agents run code only with the sandbox on** (Settings → Sandbox, a Docker host from `deploy/setup.sh`): then the
-  Developer and the Tester run the tests, the build and one-line commands. Without it they verify statically and
-  rely on CI. Node images only. With previews on, the Tester also tries the PR's preview in a headless browser; real devices, email and payments stay manual checks. The Developer still
+  Builder and the Tester run the tests, the build and one-line commands. Without it they verify statically and
+  rely on CI. Node images only. With previews on, the Tester also tries the PR's preview in a headless browser; real devices, email and payments stay manual checks. The Builder still
   edits through the GitHub API.
 - **One commit per file edit** on agent branches (contents API); merges are squashed, so `main` gets one commit.
 - **Reviews are posted as comments**, not approvals: GitHub doesn't let the token's own account approve its own PR.
@@ -87,7 +82,7 @@ Each is marked in code with `⚠️ DUMMY DATA` or `⚠️ PLACEHOLDER`:
 - **Workspace and account editing** isn't available (settings are read-only), nor deleting workspaces or accounts.
 - **The agent pipeline locally requires the Inngest Dev Server** (`npm run dev` starts it with the app).
 - **Live runs so far are on OpenAI** (GPT-6.1 Sol / GPT-6 Luna); the Anthropic path is verified only against a local
-  fake of its API. OpenRouter has one live run (DeepSeek for the Developer and the Tester). Simulated agents always take the happy path.
+  fake of its API. OpenRouter has one live run (DeepSeek for the Developer, now the Builder, and the Tester). Simulated agents always take the happy path.
 - **Out of credit** stops the run with a notice and a one-click "switch and retry". The automatic switch is opt-in
   (Settings → AI providers), restarts the current stage once, and has only been verified by unit tests (detection),
   not against a real provider running dry.
@@ -117,7 +112,7 @@ the smoke test and the schema cleanup (v0.10). What remains:
    `npm run start:local` running for a few days.
 2. A sandbox that needs no Docker at all (WSL2 + bubblewrap) was considered and dropped for now.
 
-Then v0.11, a project memory (the Brain). Hosting TechTeam for several people is not planned.
+The Brain (v0.11, a project memory) was built and then removed in the restructure. Hosting TechTeam for several people is not planned.
 
 ## History
 

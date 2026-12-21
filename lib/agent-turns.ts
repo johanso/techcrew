@@ -1,4 +1,4 @@
-import type { AgentStage, ReviewReport, SecurityReport, WorkResult } from "@/lib/agent-run-config";
+import type { AgentStage, WorkResult } from "@/lib/agent-run-config";
 
 /**
  * The turn limit of a stage, as pure rules (lib/agent-loop.ts sends the messages, lib/agent-pipeline.ts acts on the
@@ -21,10 +21,10 @@ export function turnsLeftNotice(turn: number, maxTurns: number, finish: string):
   return `${TURNS_LEFT_NOTICE_AT} turns left, the last one only for ${finish}. Wrap up now: batch the edits you still need in one turn and leave the rest for your result.`;
 }
 
-/** The last turn's instruction: finish now, and on the Developer's stage say precisely what's left instead of giving up. */
+/** The last turn's instruction: finish now, and on the Builder's stage say precisely what's left instead of giving up. */
 export function lastTurnMessage(finish: string): string {
   if (finish === "submit_work") {
-    return "This is your last turn. Call submit_work now; do not call any other tool. If the work isn't complete, submit what's done with complete: false and list in remaining_work precisely what's left (each acceptance criterion or file still to do): the Lead sends it back to you for another round on the same branch with a full set of turns.";
+    return "This is your last turn. Call submit_work now; do not call any other tool. If the work isn't complete, submit what's done with complete: false and list in remaining_work precisely what's left (each acceptance criterion or file still to do): you get another round on the same branch with a full set of turns.";
   }
   return `This is your last turn. Call ${finish} now with your result; do not call any other tool. If you couldn't check everything, say in your summary what you left unchecked.`;
 }
@@ -62,19 +62,16 @@ export type OutOfTurnsFacts = {
   taskTitle: string;
 };
 
-export type OutOfTurnsOutcome =
-  | { kind: "continue"; result: WorkResult | ReviewReport | SecurityReport }
-  | { kind: "stop"; reason: string };
+export type OutOfTurnsOutcome = { kind: "continue"; result: WorkResult } | { kind: "stop"; reason: string };
 
 /**
- * A stage ran out of turns without calling its finish tool. The Developer's work goes on when this round committed
- * something (the Lead decides, and can send it back for another round); the Reviewer's and Security's missing reports
- * become failed checks the Lead sees (and the risk floor raises). The Analyst, the Lead and the Tester stop the run:
- * the next step needs their decision, and none can be made up.
+ * A stage ran out of turns without calling its finish tool. The Builder's work goes on when this round committed
+ * something (the Tester and the Reviewer judge it, and can send it back for another round). The Planner and the Tester
+ * stop the run: the next step needs their result, and none can be made up. The Reviewer stops it too, as a request
+ * for the owner: a missing review is never an approval.
  */
 export function outOfTurnsOutcome(facts: OutOfTurnsFacts): OutOfTurnsOutcome {
   const ran = `ran out of turns (${facts.maxTurns}) before submitting`;
-  const stop = (who: string): OutOfTurnsOutcome => ({ kind: "stop", reason: `The ${who} ${ran} a result.` });
   switch (facts.stage) {
     case "development": {
       if (!facts.aheadBy) return { kind: "stop", reason: `Ran out of turns (${facts.maxTurns}) without a result or a commit.` };
@@ -84,44 +81,27 @@ export function outOfTurnsOutcome(facts: OutOfTurnsFacts): OutOfTurnsOutcome {
       }
       return { kind: "continue", result: outOfTurnsWork(facts) };
     }
+    case "analysis":
+      return { kind: "stop", reason: `The Planner ${ran} a plan.` };
+    case "testing":
+      return { kind: "stop", reason: `The Tester ${ran} a report.` };
     case "review":
       return {
-        kind: "continue",
-        result: {
-          verdict: "request_changes",
-          summary: `The Reviewer ${ran} a verdict: this round's code review is missing.`,
-          findings: [],
-          incomplete: true,
-        } satisfies ReviewReport,
+        kind: "stop",
+        reason: `The Reviewer ${ran} a verdict, so nothing approved this pull request. Review it yourself and merge it on GitHub, or give the Reviewer more turns (AI Team) and run the card again.`,
       };
-    case "security":
-      return {
-        kind: "continue",
-        result: {
-          verdict: "issues",
-          summary: `Security ${ran} its report: this round's security review is missing.`,
-          findings: [],
-          incomplete: true,
-        } satisfies SecurityReport,
-      };
-    case "analysis":
-      return stop("Analyst");
-    case "approval":
-      return stop("Lead");
-    case "testing":
-      return stop("Tester");
   }
 }
 
-/** The Developer's result when it ran out of turns with commits on the branch: incomplete, with the measured files. */
+/** The Builder's result when it ran out of turns with commits on the branch: incomplete, with the measured files. */
 function outOfTurnsWork(facts: OutOfTurnsFacts): WorkResult {
   return {
-    summary: `The Developer ran out of turns (${facts.maxTurns}) before submitting its work. What it committed is on the branch; it didn't report what's done.`,
+    summary: `The Builder ran out of turns (${facts.maxTurns}) before submitting its work. What it committed is on the branch; it didn't report what's done.`,
     changedFiles: facts.changedFiles,
     pullRequestTitle: facts.taskTitle.slice(0, 120),
-    notesForReviewer: "Unfinished: the Developer ran out of turns. Compare the diff with the acceptance criteria.",
+    notesForReviewer: "Unfinished: the Builder ran out of turns. Compare the diff with the acceptance criteria.",
     complete: false,
-    remaining: ["Not reported (the Developer ran out of turns): every acceptance criterion the diff doesn't cover yet."],
+    remaining: ["Not reported (the Builder ran out of turns): every acceptance criterion the diff doesn't cover yet."],
     outOfTurns: true,
   };
 }

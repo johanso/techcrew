@@ -46,7 +46,7 @@ export function claudeChunkArgs(input: ClaudeChunkArgs): string[] {
     ...(input.resume ? ["--resume", input.sessionId] : ["--session-id", input.sessionId]),
     "--system-prompt-file",
     input.systemPromptFile,
-    // No built-in tools (Bash, Read, Edit …): the agent works only through TechTeam's tools, which enforce permissions.
+    // No built-in tools (Bash, Read, Edit …): the agent works only through TechTeam's tools, chosen by its stage (toolsFor).
     "--tools",
     "",
     "--strict-mcp-config",

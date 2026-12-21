@@ -9,11 +9,11 @@ describe("skillMetadata", () => {
   it("reads TechTeam's keys, comma lists and on-demand spellings", () => {
     expect(
       skillMetadata({ "techteam-type": "Practice", "techteam-load": "on-demand", "techteam-roles": "tester, reviewer, nobody", "techteam-requires": "tests.write tests.fly" })
-    ).toEqual({ type: "practice", load: "on_demand", roles: ["tester", "reviewer"], requires: ["tests.write"] });
+    ).toEqual({ type: "practice", load: "on_demand", roles: ["tester", "reviewer"] });
   });
 
   it("leaves absent or invalid values to the AI or the user", () => {
-    expect(skillMetadata(undefined)).toEqual({ type: null, load: null, roles: null, requires: [] });
+    expect(skillMetadata(undefined)).toEqual({ type: null, load: null, roles: null });
     expect(skillMetadata({ "techteam-type": "magic", "techteam-load": "sometimes" })).toMatchObject({ type: null, load: null, roles: null });
     expect(skillMetadata({ "techteam-roles": ["developer"] }).roles).toEqual(["developer"]);
   });
@@ -22,7 +22,7 @@ describe("skillMetadata", () => {
 describe("default assignment", () => {
   it("enables a built-in only for the roles its source lists", () => {
     const mwg = sources.skills.find((s) => s.slug === "modern-web-guidance")!;
-    expect(AGENT_KEYS.filter((key) => defaultAssignment(mwg.roles, key))).toEqual(["developer", "reviewer", "security"]);
+    expect(AGENT_KEYS.filter((key) => defaultAssignment(mwg.roles, key))).toEqual(["developer", "reviewer"]);
     const ext = sources.skills.find((s) => s.slug === "chrome-extensions")!;
     expect(AGENT_KEYS.filter((key) => defaultAssignment(ext.roles, key))).toEqual([]);
   });

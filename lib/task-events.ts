@@ -7,7 +7,7 @@ import { taskKeyPrefix } from "@/lib/agents";
 import { BOARD_COLUMNS, type BoardCardInput, type BoardColumnId } from "@/lib/board-config";
 
 /**
- * People's work on the board for the Activity page: a card moved to another column, edited, or removed.
+ * People's work on the board for the Reports page's History tab: a card moved to another column, edited, or removed.
  * Logged by the board actions after the change is saved. Reordering within a column isn't logged (noise).
  */
 

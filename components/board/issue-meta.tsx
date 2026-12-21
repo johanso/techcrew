@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Visual vocabulary for issues: type, priority and column colors. Shared by the board, the
- * create dialog and the Overview so the same thing always looks the same.
+ * create dialog so the same thing always looks the same.
  *
  * Status colors appear on icons, dots and tints only — labels stay neutral text, because the
  * palette's status colors fail WCAG AA as small text on light surfaces.
@@ -30,8 +30,8 @@ export const COLUMN_STYLE: Record<BoardColumnId, { tint: string; ring: string; d
   todo: { tint: "bg-dark/7", ring: "ring-dark/15", dot: "bg-dark", over: "ring-dark/45" },
   analysis: { tint: "bg-brand/6", ring: "ring-brand/15", dot: "bg-brand", over: "ring-brand/45" },
   in_development: { tint: "bg-action/7", ring: "ring-action/20", dot: "bg-action", over: "ring-action/60" },
-  in_review: { tint: "bg-brand-accent/10", ring: "ring-brand-accent/30", dot: "bg-brand-accent", over: "ring-brand-accent/70" },
   testing: { tint: "bg-warning/7", ring: "ring-warning/20", dot: "bg-warning", over: "ring-warning/60" },
+  in_review: { tint: "bg-brand-accent/10", ring: "ring-brand-accent/30", dot: "bg-brand-accent", over: "ring-brand-accent/70" },
   done: { tint: "bg-success/8", ring: "ring-success/25", dot: "bg-success", over: "ring-success/60" },
 };
 

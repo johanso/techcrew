@@ -8,7 +8,7 @@ import { TASK_EVENT_KINDS, type TaskEventKind } from "@/lib/task-events";
 
 /**
  * The workspace timeline: everything the agents logged (`agent_activity`), the cards people created on the board,
- * and what people did to cards (`task_events`: moved, edited, removed). Shown on the Activity page (all of it) and in the Overview's recent activity (work only).
+ * and what people did to cards (`task_events`: moved, edited, removed). Shown on the Reports page's History tab.
  */
 
 export type ActivityKind = AgentActivityKind | TaskEventKind | "task_created";
@@ -28,9 +28,6 @@ export type ActivityItem = {
   costMicros: number;
   at: Date;
 };
-
-/** Work on cards. The rest (joined, configured, paused, scans …) is team setup, left out of the Overview. */
-export const WORK_ACTIVITY_KINDS: ActivityKind[] = ["task_created", "task_moved", "task_assigned", "task_run", "pull_request", "issue_filed"];
 
 export const ACTIVITY_PAGE_SIZE = 50;
 export const ACTIVITY_MAX = 500;

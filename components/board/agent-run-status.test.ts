@@ -14,6 +14,7 @@ const failed = (failure: BoardCardRun["failure"]): BoardCardRun => ({
   ci: null,
   preview: null,
   waiting: null,
+  difficulty: null,
 });
 
 describe("runStatusMeta for failed runs", () => {

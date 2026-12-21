@@ -56,7 +56,7 @@ runStageTurn ── route? ──▶ api: one model turn per Inngest step (as be
               │  tools only through MCP
               ▼
             POST /api/mcp/runs/<runId>?stage&round&turn   (Bearer: HMAC of run + stage + round)
-              ├─ tools/list → toolsFor(stage, permissions, …) + the finish tool
+              ├─ tools/list → toolsFor(stage, …) + the finish tool
               ├─ tools/call → callTool (same code as API turns) → agent log row right away
               └─ finish tool → agent_runs.cli_results["<stage>:<round>"]
             after the chunk: result stored? → stage done; else next chunk resumes the session

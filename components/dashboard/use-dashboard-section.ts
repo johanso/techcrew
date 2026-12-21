@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 
 import { DASHBOARD_NAV, SETTINGS_SECTION } from "@/components/dashboard/nav";
 
-/** The section the current URL is in ("" segment = Overview). */
+/** The section the current URL is in (the Board when it is none). */
 export function useDashboardSection() {
   // /dashboard/<id>/<segment>/…
   const segment = usePathname().split("/")[3] ?? "";

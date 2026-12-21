@@ -1,6 +1,6 @@
 # Agent sandbox
 
-Agents with the **Run tests in a sandbox** permission (`tests.run`; on for the Developer and the Tester by default) can
+With the sandbox on, the Developer and the Tester (their stages; there are no per-agent permissions) can
 run the repository's code: install its dependencies, run its tests and build, or one command. They run in throwaway
 Docker containers, either on **this computer's own Docker** (local mode, v0.10) or on a prepared **remote host** under
 [gVisor](https://gvisor.dev) (remote mode, a VPS in practice). Introduced in v0.5,
@@ -100,21 +100,50 @@ Agent turn ─▶ run_tests / run_build / run_command          (lib/agent-tools.
 
 | Tool | When | Runs |
 | --- | --- | --- |
-| `run_tests` | Development and testing, with `tests.run`, when a test command is saved | The test command |
+| `run_tests` | Development and testing, when a test command is saved | The test command |
 | `run_build` | Same, when a build command is saved | The build command |
 | `run_command` | Same | One line the agent writes (≤ 300 characters), e.g. one test file or the type checker |
 
-| `add_dependency` | Development, with `code.write` and `deps.manage` (not `tests.run`: it runs no code) | `npm install --package-lock-only --ignore-scripts` for one package, then a commit of package.json and the lockfile |
+| `add_dependency` | Development (it runs no code; the sandbox on is what allows dependency changes, manifests included) | `npm install --package-lock-only --ignore-scripts` for one package, then package.json and the lockfile written into the Developer's worktree |
 
-The first three run on the working branch's latest commit. The stage protocol changes with them: the Developer is told to
+The first three run, for the Developer, its working copy as it is now (below), and for the Tester the branch's latest
+pushed commit. The stage protocol changes with them: the Developer is told to
 run the tests and the build and fix what it broke before `submit_work`; the Tester runs them itself and fails the card
 when they fail. Reviewers, Security and the Lead never get them.
 
 **Draft with AI** follows the same conditions: it writes instructions that run the tests and the build only for the
-Developer or the Tester with `tests.run` while the sandbox is on, and says "can't run code" otherwise.
+Developer or the Tester while the sandbox is on, and says "can't run code" otherwise.
 
 The agent log records each call as the command plus its first line ("Passed: npm test (exit 0, 3.1 s)"), never the
 output: it's the repository's. Failed and timed-out runs show as failures.
+
+## The Developer's working copy
+
+The Developer works in a local git worktree (`lib/git-workspace.ts`), not through GitHub's contents API:
+
+```
+<data dir>/repos/<workspaceId>.git      one bare partial clone per workspace (--filter=blob:none), fetched before each round
+<data dir>/worktrees/<runId>            one worktree per run, on local branch techteam/run-<id>,
+                                        from origin/<agent branch> (else origin/<default branch>)
+```
+
+- **File tools** (`list_files`, `read_file`, `search_code`, `write_file`, `replace_in_file`, `delete_file`) read and
+  write the worktree. Paths go through `resolveWorktreePath` (inside the worktree, no `..`, nothing in `.git`, no
+  symbolic link or junction on the way), then the usual guards (`lib/repo-paths.ts`). Writes make no commit.
+- **End of a round**: after `submit_work` (or when the Developer ran out of turns) one step commits everything
+  (`<KEY>: <title>`, then the summary) and pushes `HEAD:refs/heads/<agent branch>`. Nothing changed: no commit. The push
+  target is checked in code (`pushRefspec`): only the run's `agent/…` branch, never the default branch. A retry finds
+  nothing to commit and the push is a no-op.
+- **Sandbox runs** for the Developer test the worktree as it is, uncommitted edits included: a temporary index
+  (`GIT_INDEX_FILE`) takes `git add -A` and `git write-tree`, and `git archive --format=tar.gz --prefix=repo/ <tree>` is
+  streamed into the prepare container exactly like GitHub's tarball. The real index and the branch don't change.
+- **Merging the default branch** is `git merge` in the worktree (`merge_default_branch`, `finish_merge`): conflicts are
+  files with git's markers that the Developer fixes with its file tools; lockfiles take the default branch's version; a
+  protected path, a binary file, a manifest without the sandbox or more than 20 conflicts abort the merge.
+- **The token** is never on argv, in a URL or in `.git/config`: git gets it as `TECHTEAM_GIT_TOKEN` in an allowlisted
+  environment, through a credential helper that echoes it on `get` (docs/security.md).
+- **Cleanup**: `finishRun` removes the worktree; the run sweeper (every 5 min) removes worktrees of runs that aren't
+  active. git is required (`npm run doctor` checks it); without it the run stops with the reason.
 
 ## Adding a package
 
@@ -125,15 +154,15 @@ fail in CI and in the sandbox.
 ```
 add_dependency { name: "@fontsource/inter", version: null, dev: false }
   └─ validate: npm name; exact version, one simple range or latest (null)    parseDependencyArgs
-  └─ root files of the branch's latest commit: package.json, and npm's lockfile or none; pnpm, Yarn and Bun
+  └─ root files of the Developer's worktree: package.json, and npm's lockfile or none; pnpm, Yarn and Bun
      lockfiles are refused with a message for the agent's result             dependencyPlan
   └─ volume techteam-deps-run-<id> (its own, removed afterwards)            lib/sandbox/docker.ts addPackageInSandbox
-       1. prepare (network on, like every install): unpack the tarball, then
+       1. prepare (network on, like every install): unpack the worktree's tarball, then
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-prod|--save-dev '<name>@<version>'
        2. read (network off): package.json and the lockfile back as JSON, ≤ 20 MB each
   └─ package.json declares it in the right section, the lockfile pins it    dependencyChange
-  └─ one commit through the GitHub API (blobs, tree, commit, fast-forward the branch)   commitFiles
-  └─ "Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): committed package.json and package-lock.json to …"
+  └─ both files written into the worktree (committed with the round)
+  └─ "Added @fontsource/inter@5.3.0 to dependencies ("^5.3.0"): wrote package.json and package-lock.json in your working copy …"
 ```
 
 - **Lockfile only.** npm resolves the package and rewrites both files without downloading tarballs or running any
@@ -142,13 +171,13 @@ add_dependency { name: "@fontsource/inter", version: null, dev: false }
   the call, and the hourly sweep catches leftovers.
 - **npm only.** A repository with `pnpm-lock.yaml`, `yarn.lock` or `bun.lock(b)` is refused (the other lockfile would
   go stale); the agent says in its result which package is needed. Without any lockfile only package.json is
-  committed, as the repository does today. The repository's `.npmrc` applies (`save-exact`, `legacy-peer-deps` …).
+  written, as the repository does today. The repository's `.npmrc` applies (`save-exact`, `legacy-peer-deps` …).
 - **Fonts**: a font the card names is added as a bundled package (`@fontsource/<font>` or `@fontsource-variable/<font>`)
   and imported, so it ships with the build and loads in the preview, which has no internet (a Google Fonts `<link>` or
   `next/font/google` would fall back or fail there), and visitors never call a font host. The owner names the font in
   the card; agents don't pick one.
-- **Errors** come back as text: npm's failure (a 404, a peer conflict) as the end of its output; a branch that moved
-  while npm worked as "call add_dependency again" (the ref only fast-forwards); nothing new to commit as "already in".
+- **Errors** come back as text: npm's failure (a 404, a peer conflict) as the end of its output; an open merge as
+  "finish it first"; nothing new as "already in".
 - **Agent log**: the package (`@fontsource/inter@latest`) and the first line, never npm's output.
 
 ## Settings → Sandbox
@@ -213,19 +242,19 @@ CI gate passed ─▶ preview-<round>-start (Inngest step, beside the reviews)  
 - **Vite's host check**: the container gets `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<container>,<public host>`, so
   `vite preview` answers both the internal name and the public host.
 - **Stopped** when the pull request is merged or closed (`completeMerge`, `closeWithoutMerge`: the merge paths, the
-  board sync and the Pull Requests page), when the run is stopped or replaced (`finishRun` with `cancelled`,
+  board sync), when the run is stopped or replaced (`finishRun` with `cancelled`,
   `replaceWaitingRuns`), and two hours after it started (`preview-sweep`, an Inngest cron every 10 minutes, which also
   removes leftovers of previews that already ended). A run that fails keeps its preview until one of those.
 - **Agent log**: one `preview` row per round, after the development stage: the host and "Running at … (ready in
   23.0 s, commit abc1234)" or why it failed. Never the output.
-- **Links**: "View preview" in the card's ⋯ menu and on the Pull Requests row while the preview is running.
+- **Links**: "View preview" in the card's ⋯ menu while the preview is running.
 - **For a browser on the sandbox host** (`getRunPreviewEndpoint(runId)`): join `previewTarget(runId).network` and open
   `internalUrl`. Docker's embedded DNS doesn't answer inside gVisor containers, so a browser under `runsc` needs
   `--add-host=<container>:<address>` (the endpoint's `address`).
 
 ## The Tester's browser
 
-With previews on, the Tester (`testing` stage, `tests.run`) gets `browse_preview` (`lib/sandbox/browser.ts`, pure
+With previews on, the Tester (`testing` stage) gets `browse_preview` (`lib/sandbox/browser.ts`, pure
 parts in `browser-config.ts`). One call = one throwaway browser container:
 
 ```
@@ -327,6 +356,16 @@ addCardLinkAction ─▶ parseCaptureUrl (net-guard.mjs: http/https, no credenti
 5. The sandbox browser (the Tester's browser and link captures): build `techteam-browser:1.64.1-4` on the host from
    `deploy/browser/` (see above). `deploy/setup.sh` also creates the capture and install networks and their
    private-range firewall rules.
+
+## The merge gate's checks
+
+`mergeAgentPullRequest` (lib/pull-requests.ts) runs the workspace's verify commands before merging: a detached
+temporary worktree of the reviewed commit with the current default branch merged in (`mergeBaseIntoHead`, under
+`<data dir>/worktrees/gate-<workspaceId>`, never pushed), archived like the Builder's working copy (`worktreeArchive`)
+and run through `runRepoCommand` with its own volume `gate-<workspaceId>` (install with network, command without; same
+isolation as any other call). Only the outcome line of each command is saved (`pull_requests.gate`). The worktree and
+the volume are removed after every attempt. One gate per workspace at a time (an advisory lock), so the volume is
+never shared.
 
 ## Limits today
 

@@ -1,30 +1,26 @@
 import { CoinsIcon } from "lucide-react";
 
-import { BudgetMeter } from "@/components/ai-team/agent-visuals";
-import { MICROS_PER_USD, formatCents, formatMicros } from "@/lib/agent-config";
+import { formatMicros } from "@/lib/agent-config";
 import type { AgentView, SpendCategory } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 
 const CATEGORIES: { id: SpendCategory; label: string; tone: string }[] = [
   { id: "tasks", label: "Task runs", tone: "bg-brand-emphasis" },
   { id: "configuration", label: "AI drafting", tone: "bg-action" },
-  { id: "scans", label: "Trust scans", tone: "bg-success" },
-  // Only the Lead pays for the librarian: the others don't list it.
+  { id: "scans", label: "Skill reviews", tone: "bg-success" },
+  // Only older rows (the removed Brain's librarian) have this; shown only when there is some.
   { id: "memory", label: "Memory (librarian)", tone: "bg-warning" },
 ];
 
-// Budgets reset at 00:00 UTC on the 1st; format in UTC so the date doesn't shift with the viewer's time zone.
+// The monthly cap resets at 00:00 UTC on the 1st; format in UTC so the date doesn't shift with the viewer's time zone.
 const utcLabel = (date: Date, options: Intl.DateTimeFormatOptions) => date.toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
 
 /**
- * This month's spend for the configure dialog. `budgetCents` is the dialog's draft, so edits preview live. `onPlan`:
- * the agent runs on the owner's plan on this computer, so the budget parts are hidden (only API spend has a budget).
+ * This agent's spend this month for the configure dialog. `onPlan`: the agent runs on the owner's plan on this
+ * computer, so what shows is API spend from elsewhere. The limits are the workspace's (Settings → Spending limits).
  */
-export function SpendingPanel({ spend, budgetCents, onPlan = false }: { spend: AgentView["spend"]; budgetCents: number; onPlan?: boolean }) {
-  const budgetMicros = budgetCents * (MICROS_PER_USD / 100);
-  const remaining = Math.max(0, budgetMicros - spend.monthMicros);
+export function SpendingPanel({ spend, onPlan = false }: { spend: AgentView["spend"]; onPlan?: boolean }) {
   const resetsAt = new Date(spend.resetsAt);
-  const projectedOver = spend.projectedMicros > budgetMicros;
 
   return (
     <section className="surface flex flex-col" aria-labelledby="spend-title">
@@ -44,33 +40,19 @@ export function SpendingPanel({ spend, budgetCents, onPlan = false }: { spend: A
 
         {onPlan ? (
           <p className="text-xs text-muted-foreground">
-            Task runs on your plan add no API spend. What shows here is API spend from other computers, AI drafting and trust scans.
+            Task runs on your plan add no API spend. What shows here is API spend from other computers, AI drafting and skill reviews.
           </p>
         ) : (
-          <>
-            <BudgetMeter spentMicros={spend.monthMicros} budgetCents={budgetCents} label="budget" />
-
-            <dl className="grid grid-cols-2 gap-3 text-xs">
-              <div className="flex flex-col gap-0.5">
-                <dt className="text-muted-foreground">Remaining</dt>
-                <dd className="font-semibold tabular-nums">{formatMicros(remaining)}</dd>
-              </div>
-              <div className="flex flex-col gap-0.5">
-                <dt className="text-muted-foreground">Projected</dt>
-                <dd className={cn("font-semibold tabular-nums", projectedOver && "text-error")}>
-                  {formatMicros(spend.projectedMicros)}
-                </dd>
-              </div>
-              <div className="flex flex-col gap-0.5">
-                <dt className="text-muted-foreground">Monthly budget</dt>
-                <dd className="font-semibold tabular-nums">{formatCents(budgetCents)}</dd>
-              </div>
-              <div className="flex flex-col gap-0.5">
-                <dt className="text-muted-foreground">Resets</dt>
-                <dd className="font-semibold">{utcLabel(resetsAt, { month: "short", day: "numeric" })}</dd>
-              </div>
-            </dl>
-          </>
+          <dl className="grid grid-cols-2 gap-3 text-xs">
+            <div className="flex flex-col gap-0.5">
+              <dt className="text-muted-foreground">Projected</dt>
+              <dd className="font-semibold tabular-nums">{formatMicros(spend.projectedMicros)}</dd>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <dt className="text-muted-foreground">Resets</dt>
+              <dd className="font-semibold">{utcLabel(resetsAt, { month: "short", day: "numeric" })}</dd>
+            </div>
+          </dl>
         )}
 
         <div className="flex flex-col gap-2.5 border-t border-border/70 pt-4">

@@ -7,8 +7,6 @@ import {
   MODEL_EFFORTS,
   STAGE_EFFORT,
   claudeEffort,
-  librarianClaudeEffort,
-  librarianEffort,
   modelKnobs,
   openAIRequestParams,
   openRouterRequestParams,
@@ -42,15 +40,16 @@ describe("modelKnobs", () => {
 });
 
 describe("stageEffort", () => {
-  it("asks for low effort on the Lead's stage only, on models that take it", () => {
-    expect(stageEffort(knobs("gpt-6.1-sol"), "approval")).toBe("low");
-    expect(stageEffort(knobs("deepseek/deepseek-v4-pro-0813"), "approval")).toBe("low");
-    for (const stage of AGENT_STAGES.filter((s) => s !== "approval")) expect(stageEffort(knobs("gpt-6.1-sol"), stage), stage).toBeNull();
+  it("leaves every stage of the four-agent team at the model's usual effort", () => {
+    for (const stage of AGENT_STAGES) {
+      expect(STAGE_EFFORT[stage], stage).toBeNull();
+      expect(stageEffort(knobs("gpt-6.1-sol"), stage), stage).toBeNull();
+    }
   });
 
   it("never sends an effort to a model whose values are unknown", () => {
-    expect(stageEffort(knobs("x-ai/grok-build-0.1"), "approval")).toBeNull();
-    expect(stageEffort(modelKnobs("x/unknown", undefined), "approval")).toBeNull();
+    expect(stageEffort(knobs("x-ai/grok-build-0.1"), "review")).toBeNull();
+    expect(stageEffort(modelKnobs("x/unknown", undefined), "review")).toBeNull();
   });
 
   it("only requests efforts each model lists", () => {
@@ -69,38 +68,26 @@ describe("per-provider parameters", () => {
   it("OpenAI: low verbosity outside development, effort only where the stage sets one", () => {
     expect(openAIRequestParams(knobs("gpt-6.1-sol"), "development")).toEqual({});
     expect(openAIRequestParams(knobs("gpt-6.1-sol"), "review")).toEqual({ text: { verbosity: "low" } });
-    expect(openAIRequestParams(knobs("gpt-6.1-sol"), "approval")).toEqual({ reasoning: { effort: "low" }, text: { verbosity: "low" } });
+    expect(openAIRequestParams(knobs("gpt-6.1-sol"), "testing")).toEqual({ text: { verbosity: "low" } });
     // A model the catalog doesn't say takes verbosity gets none.
     expect(openAIRequestParams(modelKnobs("gpt-x", undefined), "review")).toEqual({});
   });
 
-  it("Anthropic: medium as before, low for the Lead, none for a model without effort", () => {
+  it("Anthropic: medium on every stage, none for a model without effort", () => {
     expect(claudeEffort(knobs("claude-sonnet-5-5"), "development")).toBe("medium");
     expect(claudeEffort(knobs("claude-haiku-5-5"), "testing")).toBe("medium");
-    expect(claudeEffort(knobs("claude-opus-5-5"), "approval")).toBe("low");
-    expect(claudeEffort(knobs("claude-fable-5-2"), "approval")).toBe("low");
+    expect(claudeEffort(knobs("claude-opus-5-5"), "review")).toBe("medium");
     expect(claudeEffort(modelKnobs("claude-haiku-4-5", { parameters: ["tools", "structured_outputs", "reasoning"], efforts: null }), "development")).toBeNull();
   });
 
   it("OpenRouter: reasoning effort only, never verbosity or parallel_tool_calls (require_parameters would leave no host)", () => {
     expect(openRouterRequestParams(knobs("deepseek/deepseek-v4-pro-0813"), "development")).toEqual({});
-    expect(openRouterRequestParams(knobs("z-ai/glm-5.3"), "approval")).toEqual({ reasoning: { effort: "low" } });
+    expect(openRouterRequestParams(knobs("z-ai/glm-5.3"), "review")).toEqual({});
     for (const model of [...SEED_CATALOG.models, ...live.models].filter((m) => m.provider === "openrouter")) {
       for (const stage of AGENT_STAGES) {
         const params = openRouterRequestParams(modelKnobs(model.id, model), stage);
         expect(Object.keys(params).every((key) => key === "reasoning"), `${model.id} ${stage}`).toBe(true);
       }
     }
-  });
-});
-
-describe("the librarian's call", () => {
-  it("learns at low effort where the model lists it, and builds a first memory at the usual one", () => {
-    expect(librarianEffort(knobs("gpt-6-luna"), "learn")).toBe("low");
-    expect(librarianEffort(knobs("gpt-6.1-sol"), "bootstrap")).toBeNull();
-    expect(librarianEffort(modelKnobs("x/unknown", undefined), "learn")).toBeNull();
-    expect(librarianClaudeEffort(knobs("claude-haiku-5-5"), "learn")).toBe("low");
-    expect(librarianClaudeEffort(knobs("claude-sonnet-5-5"), "bootstrap")).toBe("medium");
-    expect(librarianClaudeEffort(modelKnobs("claude-haiku-4-5", { parameters: ["tools"], efforts: null }), "learn")).toBeNull();
   });
 });

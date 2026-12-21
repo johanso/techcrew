@@ -95,7 +95,7 @@ export async function removeCardAction(workspaceId: number, cardId: string): Pro
 }
 
 /**
- * Run: starts the agent pipeline on a card (Analyst → Developer → Reviewer → Tester → merge). The run row is
+ * Run: starts the agent pipeline on a card (Planner → Builder → Tester → Reviewer → merge). The run row is
  * created first and the job queued with its id; if queuing fails the run is marked failed, so nothing waits forever.
  */
 export async function runCardAction(workspaceId: number, cardId: string): Promise<CardActionResult> {
@@ -109,7 +109,7 @@ export async function runCardAction(workspaceId: number, cardId: string): Promis
 }
 
 /**
- * Answer: replies to the analyst's question on the card's latest run (lib/agent-pipeline answerAnalyst), then runs
+ * Answer: replies to the Planner's question on the card's latest run (lib/agent-pipeline answerAnalyst), then runs
  * the card again. The new run's prompts carry the question and the answer.
  */
 export async function answerCardAction(workspaceId: number, cardId: string, raw: unknown): Promise<CardActionResult> {
@@ -128,7 +128,7 @@ export async function answerCardAction(workspaceId: number, cardId: string, raw:
     console.error("[board] answer failed", error);
     return { ok: false, error: "We couldn't save your answer. Please try again." };
   }
-  // The answer is kept even if the run can't start (paused analyst, missing key …): the next Run picks it up.
+  // The answer is kept even if the run can't start (paused Planner, missing key …): the next Run picks it up.
   return startRun(auth, taskId);
 }
 
@@ -136,13 +136,13 @@ export async function answerCardAction(workspaceId: number, cardId: string, raw:
 async function startRun(auth: NonNullable<Awaited<ReturnType<typeof authorize>>>, taskId: number): Promise<CardActionResult> {
   if (await getActiveRun(auth.workspace.id, taskId)) return { ok: false, error: "The agents are already working on this card." };
   const agent = getAgent(RUN_AGENT_ID)!;
-  // Paused or out-of-budget agents don't take new work (configured on the AI Team page). On the owner's plan the
-  // budget doesn't apply: it spends nothing.
+  // Paused agents, or a workspace at its monthly cap, don't take new work. On the owner's plan the cap doesn't
+  // apply: it spends no money.
   const allowed = await checkAgentCanRun(auth.workspace.id, RUN_AGENT_ID, { onPlan: await agentOnPlan(auth.workspace, RUN_AGENT_ID) });
   if (!allowed.ok) return allowed;
   const modelProblem = await pipelineModelProblem(auth.workspace.id);
   if (modelProblem) return { ok: false, error: modelProblem };
-  // Images on the card need an Analyst and a Developer that can see them. Models change only on the AI Team page.
+  // Images on the card need a Planner and a Builder that can see them. Models change only on the AI Team page.
   const current = await getBoardCard(auth.workspace, taskId);
   const visionProblem = current && (await referenceModelProblem(auth.workspace.id, taskId, current.key));
   if (visionProblem) return { ok: false, error: visionProblem, link: { href: `/dashboard/${auth.workspace.id}/ai-team`, label: "Open AI Team" } };
@@ -198,7 +198,7 @@ export async function stopCardAction(workspaceId: number, cardId: string): Promi
 }
 
 /**
- * Merge from the card, for a run waiting on a manual merge. Same checks as the Pull Requests page (mergeManually).
+ * Merge from the card, for a run waiting on a manual merge. Same checks as any manual merge (mergeManually).
  * The client reloads the board afterwards: the card moves to Done, or a blocked merge adds the Tester's follow-up card.
  */
 export async function mergeCardAction(workspaceId: number, cardId: string): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -242,7 +242,7 @@ export async function syncIssuesAction(workspaceId: number, options: { includeBo
   if (!auth) return { ok: false, reason: "error" };
   const result = await syncWorkspaceIssues(auth.workspace);
   if (!result.ok) return result;
-  // Agent PRs merged or closed on GitHub directly: cards show it without a visit to the Pull Requests page.
+  // Agent PRs merged or closed on GitHub directly: cards show it on the next sync.
   const pullRequestsChanged = await refreshOpenPullRequests(auth.workspace).catch((error) => {
     console.warn("[board] pull request refresh failed", error);
     return 0;

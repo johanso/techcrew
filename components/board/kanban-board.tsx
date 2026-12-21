@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   closestCorners,
@@ -48,7 +48,6 @@ import { BoardToolbar } from "@/components/board/board-toolbar";
 import { AnswerDialog, type AnswerSubmit } from "@/components/board/answer-dialog";
 import { CardDialog, type CardDialogMode, type CardDialogSubmit } from "@/components/board/card-dialog";
 import { CreditNotice } from "@/components/board/credit-notice";
-import { RememberDialog, type RememberTarget } from "@/components/brain/remember-dialog";
 import { RunLogSheet } from "@/components/board/run-log-sheet";
 import { GithubSyncButton, GithubSyncNotice } from "@/components/board/github-sync-controls";
 import { useGithubSync } from "@/components/board/use-github-sync";
@@ -85,7 +84,6 @@ import {
 } from "@/lib/board-config";
 import type { AgentProvider, ProviderStatus } from "@/lib/agent-config";
 import { isActiveRun } from "@/lib/agent-run-config";
-import { cardRememberText } from "@/lib/memory-signals";
 import { reconnectHref } from "@/lib/safe-redirect";
 import { cn } from "@/lib/utils";
 
@@ -99,14 +97,14 @@ export function KanbanBoard({
   ai,
   openLogFor,
   linksEnabled,
-  memoryOff,
+  setup,
 }: {
   workspaceId: number;
-  /** The project's memory is off ("Remember this" says so). */
-  memoryOff: boolean;
   /** Whether the server has file storage for card references. */
   /** Whether the server can capture links (a sandbox host). */
   linksEnabled: boolean;
+  /** The "Get started" checklist (null once every step is done), shown under the header. */
+  setup?: ReactNode;
   initial: BoardData;
   repo: string;
   /** The team's provider and which companies have a key, for the out-of-credit notice. */
@@ -140,8 +138,6 @@ export function KanbanBoard({
   const [retryingCredit, setRetryingCredit] = useState(false);
   const [logCardId, setLogCardId] = useState<string | null>(openLogFor);
   const [answerCardId, setAnswerCardId] = useState<string | null>(null);
-  // "Remember this" from a card's menu.
-  const [rememberTarget, setRememberTarget] = useState<RememberTarget | null>(null);
   // The card the remove confirmation is about; kept while the dialog animates out.
   const [removal, setRemoval] = useState<{ open: boolean; card: BoardCard | null; pending: boolean }>({
     open: false,
@@ -235,14 +231,13 @@ export function KanbanBoard({
     const result = await updateCardAction(workspaceId, dialog.mode.card.id, input);
     if (!result.ok) return result.error;
     const { card } = result;
-    // The edit response doesn't carry the agent run, the reference count or the rejection question; keep what the board shows.
+    // The edit response doesn't carry the agent run, or the reference count; keep what the board shows.
     setCards((prev) => ({
       ...prev,
       [card.id]: {
         ...card,
         run: prev[card.id]?.run ?? card.run,
         references: prev[card.id]?.references ?? card.references,
-        rejection: prev[card.id]?.rejection ?? card.rejection,
       },
     }));
     // A status change from the form appends the card to its new column (same as the server).
@@ -253,8 +248,8 @@ export function KanbanBoard({
     });
   };
 
-  // Run: the server starts the agent pipeline, then returns the card assigned to the analyst.
-  // A run started: the analyst takes the card, and the server put it on top of Analysis.
+  // Run: the server starts the agent pipeline, then returns the card assigned to the Planner.
+  // A run started: the Planner takes the card, and the server put it on top of Planning.
   const showRunStarted = (card: BoardCard) => {
     setCards((prev) => (prev[card.id] ? { ...prev, [card.id]: card } : prev));
     setColumns((prev) => {
@@ -271,7 +266,7 @@ export function KanbanBoard({
       if (!result.ok) return showError(result.error, result.link ?? null);
       showRunStarted(result.card);
     } catch {
-      showError(`We couldn't start the analyst on ${card.key}. Please try again.`);
+      showError(`We couldn't start the Planner on ${card.key}. Please try again.`);
     } finally {
       setRunningIds((prev) => {
         const next = new Set(prev);
@@ -291,7 +286,7 @@ export function KanbanBoard({
     }
   };
 
-  // Answer: the server saves the answer and runs the card again; like Run, the analyst takes it into Analysis.
+  // Answer: the server saves the answer and runs the card again; like Run, the Planner takes it into Planning.
   const answerCard: AnswerSubmit = async (card, answer) => {
     setRunningIds((prev) => new Set(prev).add(card.id));
     try {
@@ -545,6 +540,8 @@ export function KanbanBoard({
         }
       />
 
+      {setup}
+
       <BoardToolbar filters={filters} onChange={setFilters} counts={counts} visible={visibleTotal} total={total} />
 
       <GithubSyncNotice state={github.state} repo={repo} connectHref={connectHref} onRetry={() => void github.sync({ manual: true })} />
@@ -640,14 +637,7 @@ export function KanbanBoard({
                 onMergeCard={(card) => void mergeCard(card)}
                 onAnswerCard={(card) => setAnswerCardId(card.id)}
                 onViewLog={(card) => setLogCardId(card.id)}
-                onRememberCard={(card) =>
-                  setRememberTarget({ cardId: card.id, cardKey: card.key, stepId: null, text: cardRememberText(card.title), someoneElses: card.github !== null })
-                }
                 onRemoveCard={(card) => setRemoval({ open: true, card, pending: false })}
-                workspaceId={workspaceId}
-                onRejectionResolved={(card) =>
-                  setCards((prev) => (prev[card.id]?.rejection ? { ...prev, [card.id]: { ...prev[card.id]!, rejection: null } } : prev))
-                }
               />
             );
           })}
@@ -684,11 +674,8 @@ export function KanbanBoard({
         onSubmit={answerCard}
       />
 
-      <RememberDialog workspaceId={workspaceId} memoryOff={memoryOff} target={rememberTarget} onClose={() => setRememberTarget(null)} />
-
       <RunLogSheet
         workspaceId={workspaceId}
-        memoryOff={memoryOff}
         card={logCardId ? (cards[logCardId] ?? null) : null}
         // One modal at a time: the log closes, then the answer dialog opens.
         onAnswer={(card) => {

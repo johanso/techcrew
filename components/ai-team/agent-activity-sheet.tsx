@@ -77,7 +77,7 @@ export function AgentActivitySheet({
               </span>
               <p className="text-sm font-semibold">No activity yet</p>
               <p className="max-w-60 text-xs text-muted-foreground">
-                Configuration changes, trust scans and cards you run will show up here.
+                Configuration changes and cards you run will show up here.
               </p>
             </div>
           ) : (

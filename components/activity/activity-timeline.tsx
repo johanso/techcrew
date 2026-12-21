@@ -31,7 +31,7 @@ function groupByDay(items: ActivityItem[]) {
   return groups;
 }
 
-/** The Activity page's timeline. `olderHref` links to a longer list when there is more history. */
+/** The Reports page's History tab: the timeline. `olderHref` links to a longer list when there is more history. */
 export function ActivityTimeline({ items, olderHref }: { items: ActivityItem[]; olderHref: string | null }) {
   return (
     <div className="flex flex-col gap-4">

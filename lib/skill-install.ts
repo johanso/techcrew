@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 
 import { agentSkillAssignments, agentSkillFiles, agentSkills, agents, db, type AgentRow, type AgentSkillRow, type User, type Workspace } from "@/db";
-import { AGENT_ROLES, isAgentKey, type AgentKey, type PermissionId } from "@/lib/agent-config";
+import { AGENT_ROLES, isAgentKey, isTeamAgentKey, type AgentKey } from "@/lib/agent-config";
 import { configAIErrorMessage, getWorkspaceConfigAI, reviewSkillWithAI } from "@/lib/agent-ai";
 import {
   ALWAYS_BODY_MAX_BYTES,
@@ -20,7 +20,7 @@ import {
   type SkillType,
 } from "@/lib/agent-skills-config";
 import { getOwnedSkill } from "@/lib/agent-skills";
-import { ensureDefaultAgents, getAgentRow, logAgentActivity, refreshRuleTrust } from "@/lib/agents";
+import { ensureDefaultAgents, getAgentRow, logAgentActivity } from "@/lib/agents";
 import { builtinSkill } from "@/lib/builtin-skills";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { readSkillPackage, type SkillPackage } from "@/lib/skill-package";
@@ -28,8 +28,7 @@ import { scanSkillFiles, sortSkillFindings } from "@/lib/skill-scan";
 
 /**
  * Changing a workspace's skill library: uploading (inspect → confirm → install), new versions, assignments and
- * deletes. Every change that alters what an agent reads re-runs that agent's rule-based trust scan and is logged in
- * its activity. Callers have authorized the workspace; skill ids are re-checked against it here.
+ * deletes. Every change that alters what an agent reads is logged in its activity. Callers have authorized the workspace; skill ids are re-checked against it here.
  */
 
 // ── Upload: inspect ────────────────────────────────────────────────────────────
@@ -53,7 +52,6 @@ export type UploadPreview = {
   roles: AgentKey[];
   /** Where type, load and roles came from. */
   classifiedBy: "metadata" | "ai" | "default";
-  requires: PermissionId[];
   /** SKILL.md body size: an `always` skill must stay within ALWAYS_BODY_MAX_BYTES. */
   bodyBytes: number;
   replacing: { id: number; name: string } | null;
@@ -115,7 +113,7 @@ async function checkName(workspaceId: number, name: string, replaceId: number | 
 /**
  * Reads, validates and scans an upload without installing anything. Rules first (free); a critical finding blocks
  * before any model call. Then, with a provider key, one AI call reviews it and proposes type, load and roles; its
- * cost is logged on the Security agent (it's a security review), since no agent owns the skill yet.
+ * cost is logged on the Reviewer (it reviews security now), since no agent owns the skill yet.
  */
 export async function inspectSkillUpload(input: { workspace: Workspace; fileName: string; bytes: Buffer; replaceId: number | null }): Promise<InspectResult> {
   const read = readSkillPackage(input.fileName, input.bytes);
@@ -174,7 +172,6 @@ export async function inspectSkillUpload(input: { workspace: Workspace; fileName
     load: proposedLoad === "always" && bodyBytes(pkg) > ALWAYS_BODY_MAX_BYTES ? "on_demand" : proposedLoad,
     roles,
     classifiedBy: fromMeta ? "metadata" : review ? "ai" : "default",
-    requires: meta.requires,
     bodyBytes: bodyBytes(pkg),
     replacing: named.existing ? { id: named.existing.id, name: named.existing.name } : null,
   };
@@ -183,11 +180,11 @@ export async function inspectSkillUpload(input: { workspace: Workspace; fileName
 
 async function logReviewCost(workspaceId: number, name: string, findings: number, costMicros: number) {
   await ensureDefaultAgents(workspaceId);
-  const security = await getAgentRow(workspaceId, "security");
-  if (!security) return;
+  const reviewer = await getAgentRow(workspaceId, "reviewer");
+  if (!reviewer) return;
   await logAgentActivity({
     workspaceId,
-    agentId: security.id,
+    agentId: reviewer.id,
     kind: "scan",
     title: `Reviewed skill upload: ${name}`,
     detail: findings ? `${findings} AI finding${findings === 1 ? "" : "s"} before install.` : "No AI findings before install.",
@@ -202,7 +199,7 @@ export type InstallChoices = { type: unknown; load: unknown; roles: unknown };
 /**
  * Installs an inspected upload. The file is read again and must be the version the seal names; the rules re-run (the
  * AI findings come from the seal, so the review isn't paid twice). Then the files are stored, the chosen agents get
- * it switched on (everyone else off) and their trust scans re-run.
+ * it switched on (everyone else off).
  */
 export async function installSkillUpload(input: {
   workspace: Workspace;
@@ -236,7 +233,6 @@ export async function installSkillUpload(input: {
   const status = skillScanStatus(findings);
   if (status === "blocked") return { ok: false, error: "The security scan found critical problems; the skill wasn't installed." };
   const scan: SkillScan = { status, findings, reviewedBy: sealed.by, model: sealed.m, scannedAt: new Date().toISOString() };
-  const meta = skillMetadata(pkg.manifest.metadata);
   const values = {
     name: pkg.manifest.name,
     description: pkg.manifest.description,
@@ -248,7 +244,6 @@ export async function installSkillUpload(input: {
     totalBytes: pkg.totalBytes,
     scan,
     suggestedRoles: sealed.p.length ? sealed.p : roles,
-    requiresPermissions: meta.requires,
   };
 
   let skill: AgentSkillRow;
@@ -286,8 +281,8 @@ export async function installSkillUpload(input: {
     return { ok: false, error: "We couldn't install the skill. Please try again." };
   }
 
-  // A new version changes what every agent using it reads: rescan them even when their assignment stays.
-  await setSkillAssignments(input.workspace.id, skill, roles, { rescanAll: named.existing !== null });
+  // A new version changes what every agent using it reads: log it on them even when their assignment stays.
+  await setSkillAssignments(input.workspace.id, skill, roles, { newVersion: named.existing !== null });
   return { ok: true, skillId: skill.id, name: skill.name };
 }
 
@@ -301,15 +296,13 @@ async function applyAssignment(agent: AgentRow, skill: AgentSkillRow, enabled: b
     .onConflictDoUpdate({ target: [agentSkillAssignments.agentId, agentSkillAssignments.skillId], set: { enabled, updatedAt: now } });
   // A configuration change: a Switch report older than this describes the agent without (or with) the skill.
   await db.update(agents).set({ updatedAt: now }).where(eq(agents.id, agent.id));
-  const before = agent.trustScore;
-  const after = await refreshRuleTrust(agent);
   const source = SKILL_SOURCE_META[skill.source as keyof typeof SKILL_SOURCE_META]?.label ?? "Uploaded";
   await logAgentActivity({
     workspaceId: agent.workspaceId,
     agentId: agent.id,
     kind: "configured",
     title: enabled ? `Skill switched on: ${skill.name}` : `Skill switched off: ${skill.name}`,
-    detail: `${source} skill.${after !== null && before !== null && after !== before ? ` Trust score ${before} → ${after}.` : ""}`,
+    detail: `${source} skill.`,
   });
 }
 
@@ -326,10 +319,10 @@ export async function setAgentSkill(workspaceId: number, key: AgentKey, skillId:
 }
 
 /**
- * Settings → Agent skills: exactly `keys` have the skill switched on. Agents whose switch changes are logged and
- * rescanned; with `rescanAll` (new version) every agent that keeps it is rescanned too.
+ * Settings → Agent skills: exactly `keys` have the skill switched on. Agents whose switch changes are logged; with
+ * `newVersion` every agent that keeps it is logged too.
  */
-export async function setSkillAssignments(workspaceId: number, skill: AgentSkillRow, keys: AgentKey[], { rescanAll = false } = {}) {
+export async function setSkillAssignments(workspaceId: number, skill: AgentSkillRow, keys: AgentKey[], { newVersion = false } = {}) {
   await ensureDefaultAgents(workspaceId);
   const [team, current] = await Promise.all([
     db.select().from(agents).where(eq(agents.workspaceId, workspaceId)),
@@ -337,14 +330,14 @@ export async function setSkillAssignments(workspaceId: number, skill: AgentSkill
   ]);
   let changed = 0;
   for (const agent of team) {
-    if (!isAgentKey(agent.key)) continue;
+    // The retired security and lead rows keep their old assignments untouched (history), never changed from here.
+    if (!isTeamAgentKey(agent.key)) continue;
     const want = keys.includes(agent.key);
     const have = current.find((a) => a.agentId === agent.id)?.enabled ?? false;
     if (want !== have) {
       await applyAssignment(agent, skill, want);
       changed++;
-    } else if (want && rescanAll) {
-      await refreshRuleTrust(agent);
+    } else if (want && newVersion) {
       await logAgentActivity({
         workspaceId,
         agentId: agent.id,
@@ -357,7 +350,7 @@ export async function setSkillAssignments(workspaceId: number, skill: AgentSkill
   return changed;
 }
 
-/** Deletes an uploaded skill (built-ins can only be switched off). Agents that used it are rescanned. */
+/** Deletes an uploaded skill (built-ins can only be switched off). Agents that used it log it. */
 export async function deleteUploadedSkill(workspaceId: number, skillId: number) {
   const skill = await getOwnedSkill(workspaceId, skillId);
   if (!skill) return { ok: false as const, error: "Skill not found." };
@@ -369,7 +362,6 @@ export async function deleteUploadedSkill(workspaceId: number, skillId: number) 
     .where(and(eq(agentSkillAssignments.skillId, skill.id), eq(agentSkillAssignments.enabled, true)));
   await db.delete(agentSkills).where(eq(agentSkills.id, skill.id));
   for (const { agent } of users) {
-    await refreshRuleTrust(agent);
     await logAgentActivity({
       workspaceId,
       agentId: agent.id,

@@ -2,16 +2,14 @@ import { sql } from "drizzle-orm";
 import { bigint, boolean, date, index, integer, jsonb, pgTable, serial, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 
 import type { AgentModelId, AgentProvider } from "@/lib/agent-config";
-import type { AnalystBrief, LeadDecision, ReviewReport, RunFailure, SecurityReport, TestReport } from "@/lib/agent-run-config";
+import type { AnalystBrief, LeadDecision, ReviewReport, ReviewerReport, ReworkCause, RunFailure, SecurityPass, SecurityReport, TestReport } from "@/lib/agent-run-config";
 import type { SkillScan } from "@/lib/agent-skills-config";
 import type { RunWaiting } from "@/lib/cli-agents-config";
-import type { TrustReport } from "@/lib/agent-trust";
 import type { CiResult } from "@/lib/ci-gate";
-import type { PendingMerge } from "@/lib/merge-config";
-import type { LibrarianState, ProposalEvidence, ProposalNote, ProposalTarget } from "@/lib/memory-proposals";
-import type { RejectionPromptState, SignalPayload } from "@/lib/memory-signals";
+import type { MergeGate } from "@/lib/merge-gate";
 import type { Effort, ModelPricing } from "@/lib/model-catalog-config";
 import type { RunPreview, StoredSandboxCommands } from "@/lib/sandbox/config";
+import type { VerifyCommand } from "@/lib/verify-config";
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -71,11 +69,15 @@ export const workspaces = pgTable(
     githubRepoPrivate: boolean("github_repo_private").notNull(),
     // Last successful issue sync (lib/github-issues.ts). Used as GitHub's `since` for incremental syncs.
     githubIssuesSyncedAt: timestamp("github_issues_synced_at"),
-    // Agent automation (Settings → Agents). Pickup: the analyst takes the next Todo card on its own instead of
+    // Agent automation (Settings → Agents). Pickup: the Planner takes the next Todo card on its own instead of
     // waiting for Run. Merge mode ("manual" | "auto_low_risk" | "auto", MERGE_MODES): whether approved, tested
-    // agent pull requests merge on their own (always, or only when the Lead rated them low risk).
+    // agent pull requests merge on their own (always, or only when the Reviewer rated them low risk).
     agentAutoPickup: boolean("agent_auto_pickup").default(false).notNull(),
     agentMergeMode: text("agent_merge_mode").default("manual").notNull(),
+    // Spending limits (Settings → Spending limits, lib/spend-caps.ts): a card's run stops at the run cap; a workspace stops
+    // taking runs at the monthly cap (null = none). API spend only: plan stages cost no money.
+    runCostCapCents: integer("run_cost_cap_cents").default(300).notNull(),
+    monthlyCostCapCents: integer("monthly_cost_cap_cents"),
     // When a company runs out of credit mid-run and the other one has a key, move the agents on it there and restart
     // the stage instead of stopping (Settings → AI providers). Off by default: moving changes those agents' models.
     aiAutoFailover: boolean("ai_auto_failover").default(false).notNull(),
@@ -86,8 +88,12 @@ export const workspaces = pgTable(
     // are saved with the switch (prefilled from package.json), so a run never guesses them.
     sandboxEnabled: boolean("sandbox_enabled").default(false).notNull(),
     sandboxCommands: jsonb("sandbox_commands").$type<StoredSandboxCommands>(),
+    // Settings → Checks: the ordered commands agents run to prove a change works (lib/verify-config.ts). Null = not set
+    // up yet; automatic merge modes need at least one.
+    verifyCommands: jsonb("verify_commands").$type<VerifyCommand[]>(),
     // Settings → Sandbox → Previews: each agent PR gets a preview on SANDBOX_PREVIEW_DOMAIN that the Tester can browse.
     sandboxPreview: boolean("sandbox_preview").default(false).notNull(),
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     // Brain → Settings: where the project's memory lives ("repo" | "local" | "off", MEMORY_MODES). `repo`: files under
     // .techteam/memory/ in the repository; `local`: memory_notes rows of this workspace; `off`: no memory at all.
     memoryMode: text("memory_mode").default("repo").notNull(),
@@ -97,7 +103,7 @@ export const workspaces = pgTable(
     // "Remember this"). Off: only "Learn now". Nothing runs in memory mode `off`.
     memoryAutoLearn: boolean("memory_auto_learn").default(true).notNull(),
     // The librarian's run in progress, or how the last one ended. Null: it never ran.
-    memoryLibrarian: jsonb("memory_librarian").$type<LibrarianState>(),
+    memoryLibrarian: jsonb("memory_librarian").$type<unknown>(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -189,7 +195,8 @@ export const agents = pgTable(
     workspaceId: integer("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    // Role key ("analyst", "developer", "reviewer", "security", "lead", "tester"); also what tasks.assignee_agent_id stores.
+    // Role key: the team's "analyst" (Planner), "developer" (Builder), "tester", "reviewer", or a retired "security" /
+    // "lead" row kept for history; also what tasks.assignee_agent_id stores.
     key: text("key").notNull(),
     description: text("description").notNull(),
     instructions: text("instructions").notNull(),
@@ -198,17 +205,19 @@ export const agents = pgTable(
     model: text("model").notNull(),
     // The model this agent last used on each company, so an out-of-credit move there and back restores the choice.
     providerModels: jsonb("provider_models").$type<Partial<Record<AgentProvider, AgentModelId>>>().notNull().default({}),
-    // Permission ids from PERMISSIONS (lib/agent-config.ts). The column kept its v0.1 name "skills"; "skills" now
-    // means the installable knowledge packs in agent_skills.
+    // Per-agent permissions (SQL name "skills", from v0.1).
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     permissions: text("skills").array().notNull().default(sql`'{}'::text[]`),
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     monthlyBudgetCents: integer("monthly_budget_cents").notNull(),
     // Model turns allowed per stage before the agent must submit its result. Null = the role's default.
     maxTurns: integer("max_turns"),
     // Paused agents don't pick up work (Run refuses).
     enabled: boolean("enabled").default(true).notNull(),
-    // Latest Trust Score scan (lib/agent-trust.ts). Score is duplicated out of the report for queries.
+    // The Trust Score's last scan.
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     trustScore: integer("trust_score"),
-    trustReport: jsonb("trust_report").$type<TrustReport>(),
+    trustReport: jsonb("trust_report"),
     trustScannedAt: timestamp("trust_scanned_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -253,7 +262,8 @@ export const agentSkills = pgTable(
     scan: jsonb("scan").$type<SkillScan>(),
     // Agent role keys the skill fits: pre-checked on install, "Recommended for" in the configure dialog.
     suggestedRoles: text("suggested_roles").array().notNull().default(sql`'{}'::text[]`),
-    // Permission ids the skill assumes (metadata techteam-requires); the dialog warns when an agent lacks one.
+    // Permission ids the skill assumed (metadata techteam-requires).
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     requiresPermissions: text("requires_permissions").array().notNull().default(sql`'{}'::text[]`),
     createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -459,27 +469,42 @@ export const agentRuns = pgTable(
     stage: text("stage"),
     // Working branch in the workspace repository, created by the developer stage.
     branch: text("branch"),
+    // The Planner's result (the column predates the Planner).
     brief: jsonb("brief").$type<AnalystBrief>(),
+    // The Planner's difficulty rating ("easy" | "medium" | "hard"), copied from the brief: Metrics groups by it.
+    difficulty: text("difficulty"),
+    // The model and tier the Builder ran on (from the difficulty; the owner's plan keeps the configured model).
+    builderModel: text("builder_model"),
+    builderTier: text("builder_tier"),
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration. (The six-agent
+    // Reviewer's verdict; the Reviewer's report is `reviewer_report`.)
     review: jsonb("review").$type<ReviewReport>(),
-    // Security's report, from the same round as `review` (they run in parallel).
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration. (The Security agent's report.)
     securityReport: jsonb("security_report").$type<SecurityReport>(),
-    // The Lead's decision after both reviews, with the final risk (raised to the deterministic floor).
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration. (The Lead's decision.)
     approval: jsonb("approval").$type<LeadDecision>(),
+    // The Reviewer's report of the latest round: findings, security, the decision and the final risk.
+    reviewerReport: jsonb("reviewer_report").$type<ReviewerReport>(),
+    // The security-only pass before the review of a sensitive or hard change, latest round; null when none was due.
+    securityPass: jsonb("security_pass").$type<SecurityPass>(),
+    // The Tester's report of the latest round.
     testReport: jsonb("test_report").$type<TestReport>(),
+    // What sent each round back to the Builder, by round ("ci" | "tests" | "review"); null before the first rework.
+    reworkCauses: jsonb("rework_causes").$type<ReworkCause[]>(),
     // CI on the pull request after each development round (the CI gate before review), oldest first.
     ci: jsonb("ci").$type<CiResult[]>(),
     // The run's live preview on the sandbox host (Settings → Sandbox → Previews), started after the CI gate.
     preview: jsonb("preview").$type<RunPreview>(),
-    // merge_default_branch waiting for the Developer to resolve conflicts (shas only, never file contents); cleared
-    // when the merge is committed or aborted, and when a development stage starts.
-    pendingMerge: jsonb("pending_merge").$type<PendingMerge>(),
-    // Development rounds after the first one (the Lead or the tests sent the work back).
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration. (The API merge's open
+    // merge; merges now happen in the Developer's local git worktree.)
+    pendingMerge: jsonb("pending_merge").$type<unknown>(),
+    // Development rounds after the first one (CI, the Tester or the Reviewer sent the work back).
     reworkRounds: integer("rework_rounds").notNull().default(0),
     // Why the run stopped (failed / needs info / merge blocked), in words for the user.
     error: text("error"),
     // The same, as data, for stops the UI can act on (e.g. out of credit → switch provider and retry).
     failure: jsonb("failure").$type<RunFailure>(),
-    // The owner's answer to the analyst's question (needs info); later runs of the card get it in their task.
+    // The owner's answer to the Planner's question (needs info); later runs of the card get it in their task.
     answer: text("answer"),
     // Model spend of the whole run in micro-dollars (per-agent spend is in agent_activity).
     costMicros: integer("cost_micros").notNull().default(0),
@@ -538,7 +563,7 @@ export const agentRunSteps = pgTable(
     runId: integer("run_id")
       .notNull()
       .references(() => agentRuns.id, { onDelete: "cascade" }),
-    // Agent stage (AGENT_STAGES): "review" and "security" run in parallel in the same round.
+    // Agent stage (AGENT_STAGES; older runs may hold the retired "security" and "approval", see RETIRED_STAGES).
     stage: text("stage").notNull(),
     // Rework round (0 = first pass).
     round: integer("round").notNull(),
@@ -581,19 +606,25 @@ export const pullRequests = pgTable(
     baseBranch: text("base_branch").notNull(),
     // "open" | "merged" | "closed".
     state: text("state").notNull(),
-    // The Lead's decision: "pending" | "approved" | "changes_requested".
+    // The Reviewer's decision: "pending" | "approved" | "changes_requested".
     reviewStatus: text("review_status").notNull().default("pending"),
-    // The Lead's final risk rating: "low" | "medium" | "high"; null until approval.
+    // The final risk rating (the Reviewer's, raised to the floor): "low" | "medium" | "high"; null until reviewed.
     risk: text("risk"),
     // "pending" | "passed" | "failed".
     testStatus: text("test_status").notNull().default("pending"),
     // Why the last merge attempt failed (conflict, failing checks …); cleared on success.
     mergeError: text("merge_error"),
+    // The commit the Tester tested and the Reviewer approved (set when the review is recorded); the merge gate refuses
+    // a head that moved since, and pins the GitHub merge to it.
+    reviewedHeadSha: text("reviewed_head_sha"),
+    // The merge gate's latest attempt (lib/merge-gate.ts): verified, not verified (why), head moved, conflict, verify failed.
+    gate: jsonb("gate").$type<MergeGate>(),
     // Card the tester filed for a failed merge.
     followUpTaskId: integer("follow_up_task_id").references(() => tasks.id, { onDelete: "set null" }),
+    // Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
     // Closed without merging: what became of the question "Why was this rejected?" (REJECTION_PROMPTS in
     // lib/memory-signals.ts: "pending" | "answered" | "dismissed"). Null: never asked. Once set, never asked again.
-    rejectionPrompt: text("rejection_prompt").$type<RejectionPromptState>(),
+    rejectionPrompt: text("rejection_prompt").$type<"pending" | "answered" | "dismissed">(),
     mergedAt: timestamp("merged_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -668,6 +699,7 @@ export type ModelCatalogRow = typeof modelCatalog.$inferSelect;
  * truth and this table holds only the global notes. A note is a short Markdown summary (at most 2,000 characters) that
  * agents read as reference data; never file contents or secrets. Tables here hold no secrets, so backups include it.
  */
+// Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
 export const memoryNotes = pgTable(
   "memory_notes",
   {
@@ -716,6 +748,7 @@ export type MemoryNoteRow = typeof memoryNotes.$inferSelect;
  * in the app; the texts are capped and scanned and hold no secrets, so backups include it. At most 500 per workspace.
  * Cards are only marked removed, never deleted, so `task_id` keeps pointing at a removed card.
  */
+// Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
 export const memorySignals = pgTable(
   "memory_signals",
   {
@@ -730,7 +763,7 @@ export const memorySignals = pgTable(
     runId: integer("run_id").references(() => agentRuns.id, { onDelete: "set null" }),
     prNumber: integer("pr_number"),
     taskId: integer("task_id").references(() => tasks.id, { onDelete: "set null" }),
-    payload: jsonb("payload").$type<SignalPayload>().notNull(),
+    payload: jsonb("payload").$type<unknown>().notNull(),
     trusted: boolean("trusted").notNull().default(false),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     // When a successful librarian run used it. Null: not yet.
@@ -750,6 +783,7 @@ export type MemorySignalRow = typeof memorySignals.$inferSelect;
  * go to the repository in the memory pull request. The texts are validated and scanned and hold no secrets, so backups
  * include it. Decided rows stay: a rejected proposal isn't made again.
  */
+// Unused since the restructure (docs/improvement-plan.md); dropped in a later migration.
 export const memoryProposals = pgTable(
   "memory_proposals",
   {
@@ -768,12 +802,12 @@ export const memoryProposals = pgTable(
     // Update and retire: the note it changes (`project/<name>`, `global/<name>-<id>`) …
     targetKey: text("target_key"),
     // … and that note as it was when proposed. A note that changed since then makes the proposal "superseded".
-    target: jsonb("target").$type<ProposalTarget>(),
+    target: jsonb("target").$type<unknown>(),
     // The proposed note; null for retire. The owner may edit it before accepting.
-    note: jsonb("note").$type<ProposalNote>(),
+    note: jsonb("note").$type<unknown>(),
     rationale: text("rationale").notNull(),
     // What it is based on: signals (copied, they can be deleted) or the repository's files.
-    evidence: jsonb("evidence").$type<ProposalEvidence[]>().notNull(),
+    evidence: jsonb("evidence").$type<unknown[]>().notNull(),
     // True when nothing in the evidence was typed by the owner: delivering it needs an explicit confirmation.
     untrustedOrigin: boolean("untrusted_origin").notNull(),
     // "agent" (learned from signals) | "bootstrap" (built from the repository): the note's origin when accepted.

@@ -1,15 +1,15 @@
-import type { RunStatus } from "@/lib/agent-run-config";
+import { DIFFICULTIES, REWORK_CAUSES, type Difficulty, type ReworkCause, type RunStatus } from "@/lib/agent-run-config";
 import { ciForRound, type CiResult } from "@/lib/ci-gate";
 
 /**
- * Metrics page math: how the agent pipeline performs over a period, from the runs started in it. Pure and
+ * Reports page (Summary tab) math: how the agent pipeline performs over a period, from the runs started in it. Pure and
  * client-safe; lib/metrics.ts loads the rows.
  */
 
 export const METRIC_PERIODS = [7, 30, 90] as const;
 export type MetricPeriod = (typeof METRIC_PERIODS)[number];
 
-/** `?days=` on the Metrics page; anything else is the 30-day default. */
+/** `?days=` on the Reports page; anything else is the 30-day default. */
 export function parsePeriod(raw: unknown): MetricPeriod {
   const n = typeof raw === "string" ? Number(raw) : NaN;
   return (METRIC_PERIODS as readonly number[]).includes(n) ? (n as MetricPeriod) : 30;
@@ -36,18 +36,32 @@ export function outcomeOf(status: RunStatus): Outcome {
   }
 }
 
-export const REWORK_CAUSES = ["ci", "lead", "tests"] as const;
-export type ReworkCause = (typeof REWORK_CAUSES)[number];
+export { REWORK_CAUSES, type ReworkCause };
 
 export type MetricRun = {
   status: RunStatus;
   reworkRounds: number;
   costMicros: number;
   ci: CiResult[] | null;
-  /** Rounds in which the Lead sent the work back (from the agent log). */
-  leadSentBack: number[];
+  /** What sent each round back (`agent_runs.rework_causes`); null on runs from before the four-agent team. */
+  reworkCauses?: readonly (string | null)[] | null;
+  /** Older runs: rounds in which the retired Lead sent the work back (from the agent log). */
+  leadSentBack?: number[];
+  /** The Planner's rating; null on runs it didn't rate (needs info, or from before the Planner). */
+  difficulty?: Difficulty | null;
   /** Some stage ran on the owner's plan (a local CLI): its usage isn't in costMicros. */
   onPlan?: boolean;
+};
+
+/** Delivery and price per difficulty, for the runs the Planner rated. */
+export type DifficultyMetrics = {
+  difficulty: Difficulty;
+  runs: number;
+  delivered: number;
+  failed: number;
+  costMicros: number;
+  successRate: number | null;
+  costPerDeliveredMicros: number | null;
 };
 
 export type RunMetrics = {
@@ -69,17 +83,41 @@ export type RunMetrics = {
   costPerDeliveredMicros: number | null;
   /** Runs with at least one stage on the owner's plan (their cost per card reads low on purpose). */
   planRuns: number;
+  /** One row per difficulty, easy to hard, every one listed (zero runs included). */
+  byDifficulty: DifficultyMetrics[];
 };
 
 const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : null);
 
 /**
- * Why a round went back to the Developer: its CI failed, else the Lead sent it back, else the tests failed (the only
- * three ways a rework round starts).
+ * Why a round went back to the Builder: the cause the run recorded for it (CI, the Tester or the Reviewer). Runs from
+ * before the four-agent team recorded none: their CI failed, else the Lead (a review) sent it back, else the tests.
  */
-export function reworkCause(run: Pick<MetricRun, "ci" | "leadSentBack">, round: number): ReworkCause {
+export function reworkCause(run: Pick<MetricRun, "ci" | "reworkCauses" | "leadSentBack">, round: number): ReworkCause {
+  const recorded = run.reworkCauses?.[round];
+  if ((REWORK_CAUSES as readonly unknown[]).includes(recorded)) return recorded as ReworkCause;
   if (ciForRound(run.ci, round)?.state === "failed") return "ci";
-  return run.leadSentBack.includes(round) ? "lead" : "tests";
+  return run.leadSentBack?.includes(round) ? "review" : "tests";
+}
+
+/** Runs, delivery and spend per difficulty: whether the Builder's tier pays off where it's raised and lowered. */
+export function summarizeByDifficulty(runs: readonly MetricRun[]): DifficultyMetrics[] {
+  return DIFFICULTIES.map((difficulty) => {
+    const rated = runs.filter((run) => run.difficulty === difficulty);
+    const outcomes = rated.map((run) => outcomeOf(run.status));
+    const delivered = outcomes.filter((o) => o === "merged" || o === "ready").length;
+    const failed = outcomes.filter((o) => o === "failed").length;
+    const costMicros = rated.reduce((sum, run) => sum + run.costMicros, 0);
+    return {
+      difficulty,
+      runs: rated.length,
+      delivered,
+      failed,
+      costMicros,
+      successRate: ratio(delivered, delivered + failed),
+      costPerDeliveredMicros: delivered > 0 ? Math.round(costMicros / delivered) : null,
+    };
+  });
 }
 
 export function summarizeRuns(runs: readonly MetricRun[]): RunMetrics {
@@ -116,6 +154,7 @@ export function summarizeRuns(runs: readonly MetricRun[]): RunMetrics {
     totalCostMicros,
     costPerDeliveredMicros: delivered > 0 ? Math.round(totalCostMicros / delivered) : null,
     planRuns,
+    byDifficulty: summarizeByDifficulty(runs),
   };
 }
 

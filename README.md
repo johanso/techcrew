@@ -1,8 +1,8 @@
 # TechTeam
 
 An AI software team that works on your GitHub repository. You link **one repository per workspace**; its issues land on
-a Kanban board, and a team of AI agents (Analyst, Developer, Reviewer, Security, Lead, Tester) takes each card from
-analysis to a reviewed, tested, merged pull request. TechTeam runs **on your own computer**, for one user: your data
+a Kanban board, and a team of four AI agents (Planner, Builder, Tester, Reviewer) takes each card from
+planning to a tested, reviewed, merged pull request. TechTeam runs **on your own computer**, for one user: your data
 stays in a folder you own, and the only remote services are GitHub and the AI companies you choose.
 
 > Version 0.10.0 is the latest release. What changed: [CHANGELOG.md](CHANGELOG.md). What is real and what
@@ -12,11 +12,13 @@ stays in a folder you own, and the only remote services are GitHub and the AI co
 
 1. You sign in with GitHub, create a workspace and pick a repository you can push to.
 2. Its open issues appear on the board; you can also create cards in the app.
-3. Press **Run** on a card (or let auto pickup take Todo cards): the Analyst writes a brief, the Developer commits on an
-   `agent/...` branch and opens a pull request.
-4. CI runs on the pull request; Reviewer and Security look at the diff in parallel; the Lead approves or sends it back,
-   and rates the risk.
-5. The Tester checks it, then it merges by itself or waits for you, depending on the merge mode (default: you merge).
+3. Press **Run** on a card (or let auto pickup take Todo cards): the Planner writes the acceptance criteria and rates the
+   card's difficulty, which picks the Builder's model; the Builder commits on an `agent/...` branch and opens a pull
+   request.
+4. CI runs on the pull request; the Tester runs your checks and maps every acceptance criterion to its proof; the
+   Reviewer reviews correctness, security and scope (with an extra security pass on sensitive or hard changes), rates
+   the risk and approves or sends blockers back.
+5. Then it merges by itself or waits for you, depending on the merge mode (default: you merge).
 6. Agents run on your **Claude plan** (through Claude Code) and/or your **API keys** (OpenAI, Anthropic, OpenRouter), with a
    fallback order for when a plan or credit runs out. They never write to the default branch.
 
@@ -65,7 +67,6 @@ To move to another computer, run `npm run backup` on the old one and `npm run re
 | `npm run smoke -- --repo <owner/name>` | Maintainers: one card through the whole agent pipeline in simulated mode against a throwaway GitHub repository (its name must contain `smoke`, `throwaway` or `scratch`); it cleans up after itself. See [docs/testing.md](docs/testing.md). |
 | `npm run db:local` | Only the embedded database (`npm run dev` starts it for you). |
 | `npm run db:migrate` / `db:generate` / `db:studio` | Apply migrations / write one after editing `db/schema.ts` / browse the data. `db:baseline` and `db:push` are for old or throwaway databases. |
-| `npm run storage:import-s3` | One time: copy files from the old S3 bucket of the hosted version. |
 | `npm run skills:sync` | Maintainers: re-vendor the built-in agent skills at their pinned commits. |
 | `npm run check` | Route types, `tsc`, ESLint and unit tests. Run before every commit; CI also runs the build. |
 | `npm test` / `npm run lint` / `npm run build` | Unit tests (Vitest) / ESLint / production build. |
@@ -102,7 +103,6 @@ unless you choose an automatic merge mode. More: [docs/security.md](docs/securit
 | [docs/testing.md](docs/testing.md) | Test the agents: simulated mode, the test plan and what is verified. |
 | [docs/roadmap.md](docs/roadmap.md) | Where the product goes next, and how a version is released. |
 | [docs/local-first-plan.md](docs/local-first-plan.md) | The local-first plan and the state of each phase. |
-| [docs/brain-plan.md](docs/brain-plan.md) | The plan for the agents' memory (v0.11): layers, learning, security and the four parts. |
 | [CHANGELOG.md](CHANGELOG.md) | What each version added. |
 | [AGENTS.md](AGENTS.md) | **Coding conventions and the design system.** Mandatory reading before changing code, for people and AI agents. |
 

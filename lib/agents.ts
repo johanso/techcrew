@@ -8,25 +8,20 @@ import {
   AGENT_ROLES,
   PROVIDER_IDS,
   PROVIDERS,
-  BUDGET_MAX_USD,
-  BUDGET_MIN_USD,
   DESCRIPTION_MAX,
   INSTRUCTIONS_MAX,
   INSTRUCTIONS_MIN,
-  PERMISSION_BY_ID,
-  formatCents,
   isAgentKey,
-  isPermissionId,
   agentModel,
   agentModelFor,
   defaultProvider,
   roleDefaultModel,
+  staleDefaultDescription,
   type Agent,
   type AgentKey,
   type AgentModelId,
   type AgentProvider,
   type AgentTone,
-  type PermissionId,
   type ProviderStatus,
 } from "@/lib/agent-config";
 import {
@@ -36,17 +31,19 @@ import {
   MAX_TURNS_MIN,
   STAGE_META,
   isAgentStage,
+  isDifficulty,
   isRunStage,
   parseMergeMode,
   workingAgents,
 } from "@/lib/agent-run-config";
 import { getEndedStages, getWorkingAgents } from "@/lib/agent-runs";
 import { getAIKeys, keyStatus } from "@/lib/ai-keys";
-import { ensureBuiltinSkills, getEnabledSkillIds, getTrustSkills } from "@/lib/agent-skills";
+import { ensureBuiltinSkills, getEnabledSkillIds } from "@/lib/agent-skills";
+import { agentDoingSentence, type LiveAction } from "@/lib/agent-doing";
 import { ISSUE_TYPES, type IssueType } from "@/lib/board-config";
 import { ciForRound } from "@/lib/ci-gate";
-import { LIVE_ACTIONS, agentDoingSentence, type LiveRun, type LiveStage } from "@/lib/live-process";
-import { scanAgentRules, type TrustReport } from "@/lib/agent-trust";
+import { LIVE_ACTIONS, type LiveRun, type LiveStage } from "@/lib/live-process";
+import { monthCapRefusal } from "@/lib/spend-caps";
 import { getModelCatalog } from "@/lib/model-catalog";
 import { catalogLabel, findModel, isModelId, modelProvider, type ModelCatalog } from "@/lib/model-catalog-config";
 
@@ -87,7 +84,7 @@ export const AGENT_ACTIVITY_KINDS = [
   "task_run",
   "pull_request",
   "issue_filed",
-  // A librarian run (lib/librarian-run.ts), logged on the Lead, whose budget pays for it.
+  // Only in older rows: the removed Brain's librarian run. Never written now; kept so those rows still render and count.
   "memory",
 ] as const;
 export type AgentActivityKind = (typeof AGENT_ACTIVITY_KINDS)[number];
@@ -138,7 +135,7 @@ export async function addActivityCost(activityId: number, costMicros: number) {
 
 /**
  * A plan chunk's usage on the stage's activity row: tokens, and the CLI's API-equivalent cost as a reference. Never
- * cost_micros: plan usage isn't spend and never counts toward a budget.
+ * cost_micros: plan usage isn't spend and never counts toward a spending limit.
  */
 export async function addActivityPlanUsage(activityId: number, usage: { tokens: number; equivalentMicros: number }) {
   await db
@@ -163,12 +160,23 @@ export function agentMaxTurns(row: Pick<AgentRow, "key" | "maxTurns">) {
 // ── Defaults ───────────────────────────────────────────────────────────────────
 
 /**
- * Creates any of the default agents this workspace doesn't have yet, each with a first (rule-based) trust
- * scan, then the built-in skills with their default assignments (ensureBuiltinSkills). Safe to call on every
- * request: concurrent calls can't duplicate thanks to (workspace_id, key).
+ * Creates any of the default agents this workspace doesn't have yet, then the built-in skills with their default
+ * assignments (ensureBuiltinSkills). Safe to call on every request: concurrent calls can't duplicate thanks to
+ * (workspace_id, key).
  */
 export async function ensureDefaultAgents(workspaceId: number) {
-  const existing = await db.select({ key: agents.key }).from(agents).where(eq(agents.workspaceId, workspaceId));
+  const existing = await db.select({ key: agents.key, description: agents.description }).from(agents).where(eq(agents.workspaceId, workspaceId));
+  // Rows still on an old default description move to the current one; the match is exact, so an edit is never overwritten.
+  for (const row of existing) {
+    if (!isAgentKey(row.key)) continue;
+    const fresh = staleDefaultDescription(row.key, row.description);
+    if (fresh) {
+      await db
+        .update(agents)
+        .set({ description: fresh, updatedAt: new Date() })
+        .where(and(eq(agents.workspaceId, workspaceId), eq(agents.key, row.key), eq(agents.description, row.description)));
+    }
+  }
   const missing = AGENT_KEYS.filter((key) => !existing.some((row) => row.key === key));
   if (!missing.length) return ensureBuiltinSkills(workspaceId);
   // Each agent can later move to any company on the AI Team page; they start on one that has a key.
@@ -182,8 +190,6 @@ export async function ensureDefaultAgents(workspaceId: number) {
       missing.map((key) => {
         const { defaults } = AGENT_ROLES[key];
         const model = roleDefaultModel(catalog, key, provider);
-        const monthlyBudgetCents = defaults.monthlyBudgetUsd * 100;
-        const report = scanAgentRules({ key, instructions: defaults.instructions, permissions: defaults.permissions, monthlyBudgetCents });
         return {
           workspaceId,
           key,
@@ -191,12 +197,9 @@ export async function ensureDefaultAgents(workspaceId: number) {
           instructions: defaults.instructions,
           model,
           providerModels: { [provider]: model },
-          permissions: defaults.permissions,
-          monthlyBudgetCents,
+          // Unused since the restructure, but the column is NOT NULL until a later migration drops it.
+          monthlyBudgetCents: LEGACY_BUDGET_CENTS,
           maxTurns: defaults.maxTurns,
-          trustScore: report.score,
-          trustReport: report,
-          trustScannedAt: now,
         };
       })
     )
@@ -205,18 +208,14 @@ export async function ensureDefaultAgents(workspaceId: number) {
 
   if (inserted.length) {
     await db.insert(agentActivity).values(
-      inserted.flatMap((row) => [
-        { workspaceId, agentId: row.id, kind: "joined", title: "Joined the team", detail: "Created with the default configuration.", createdAt: now },
-        {
-          workspaceId,
-          agentId: row.id,
-          kind: "scan",
-          title: `Trust scan: ${row.trustScore}/100`,
-          detail: row.trustReport?.summary ?? null,
-          // A millisecond later, so it lists above "Joined the team".
-          createdAt: new Date(now.getTime() + 1),
-        },
-      ])
+      inserted.map((row) => ({
+        workspaceId,
+        agentId: row.id,
+        kind: "joined",
+        title: "Joined the team",
+        detail: "Created with the default configuration.",
+        createdAt: now,
+      }))
     );
   }
   // New agents get their role's built-in skills.
@@ -231,21 +230,26 @@ export async function getAgentRow(workspaceId: number, key: AgentKey) {
   return row ?? null;
 }
 
+const MICROS_PER_CENT = 10_000;
+/** What the unused `agents.monthly_budget_cents` column (NOT NULL until it is dropped) is filled with. */
+const LEGACY_BUDGET_CENTS = 5000;
+
 // ── Month window ───────────────────────────────────────────────────────────────
 
-/** Calendar month in UTC: spend and budgets reset on the 1st. */
+/** Calendar month in UTC: spend and the monthly cap reset on the 1st. */
 function monthWindow(now = new Date()) {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   return { start, end };
 }
 
-export async function monthSpendMicros(agentId: number) {
+/** The workspace's API spend this UTC calendar month, every agent together (plan stages add nothing). */
+export async function workspaceMonthSpendMicros(workspaceId: number) {
   const [row] = await db
-    .select({ total: sql<number>`coalesce(sum(${agentActivity.costMicros}), 0)::int` })
+    .select({ total: sql<number>`coalesce(sum(${agentActivity.costMicros}), 0)::float8` })
     .from(agentActivity)
-    .where(and(eq(agentActivity.agentId, agentId), gte(agentActivity.createdAt, monthWindow().start)));
-  return row?.total ?? 0;
+    .where(and(eq(agentActivity.workspaceId, workspaceId), gte(agentActivity.createdAt, monthWindow().start)));
+  return Number(row?.total ?? 0);
 }
 
 export type AccountSpend = {
@@ -301,7 +305,7 @@ export async function getAccountSpend(userId: number): Promise<AccountSpend> {
 
 // ── Page data ──────────────────────────────────────────────────────────────────
 
-export type AgentStatus = "ready" | "working" | "paused" | "over_budget";
+export type AgentStatus = "ready" | "working" | "paused";
 
 export type AgentActivityView = {
   id: number;
@@ -320,10 +324,8 @@ export type AgentView = Agent & {
   modelLabel: string;
   /** Whether the catalog still offers the model; false: an older model the agent keeps until it's changed. */
   modelCurrent: boolean;
-  permissions: PermissionId[];
   /** Ids of the library skills switched on for this agent (agent_skill_assignments). */
   skillIds: number[];
-  monthlyBudgetCents: number;
   maxTurns: number;
   enabled: boolean;
   status: AgentStatus;
@@ -336,9 +338,6 @@ export type AgentView = Agent & {
     projectedMicros: number;
     resetsAt: string;
   };
-  trust: TrustReport | null;
-  /** The name of the model the trust report scored, when it names one. */
-  trustModelLabel: string | null;
   activity: AgentActivityView[];
 };
 
@@ -346,10 +345,9 @@ export type AgentTeamStats = {
   total: number;
   active: number;
   working: number;
-  trustAverage: number | null;
-  lowestTrust: { name: string; score: number } | null;
   monthSpendMicros: number;
-  monthBudgetCents: number;
+  /** The workspace's monthly cap in cents, null = none. */
+  monthlyCapCents: number | null;
 };
 
 const ACTIVITY_PER_AGENT = 50;
@@ -358,7 +356,7 @@ const ACTIVITY_PER_AGENT = 50;
  * Everything the AI Team page shows. Creates the default agents on first visit.
  */
 export async function getAgentTeam(
-  workspace: Pick<Workspace, "id">
+  workspace: Pick<Workspace, "id" | "monthlyCostCapCents">
 ): Promise<{ agents: AgentView[]; stats: AgentTeamStats }> {
   await ensureDefaultAgents(workspace.id);
   const { start, end } = monthWindow();
@@ -407,7 +405,6 @@ export async function getAgentTeam(
       if (category) byCategory[category] += s.total;
     }
     const openTasks = taskRows.find((t) => t.key === key)?.count ?? 0;
-    const overBudget = monthMicros >= row.monthlyBudgetCents * 10_000;
 
     return [
       {
@@ -417,12 +414,10 @@ export async function getAgentTeam(
         model: activeAgentModel(row),
         modelLabel: catalogLabel(catalog, activeAgentModel(row)),
         modelCurrent: Boolean(findModel(catalog, activeAgentModel(row))?.current),
-        permissions: row.permissions.filter(isPermissionId),
         skillIds: skillIds.get(key) ?? [],
-        monthlyBudgetCents: row.monthlyBudgetCents,
         maxTurns: agentMaxTurns(row),
         enabled: row.enabled,
-        status: !row.enabled ? "paused" : overBudget ? "over_budget" : working.has(key) ? "working" : "ready",
+        status: !row.enabled ? "paused" : working.has(key) ? "working" : "ready",
         openTasks,
         spend: {
           monthMicros,
@@ -430,8 +425,6 @@ export async function getAgentTeam(
           projectedMicros: Math.round((monthMicros / elapsedDays) * monthDays),
           resetsAt: end.toISOString(),
         },
-        trust: row.trustReport ?? null,
-        trustModelLabel: row.trustReport?.model ? catalogLabel(catalog, row.trustReport.model) : null,
         activity: activityRows
           .filter((a) => a.agentId === row.id)
           .slice(0, ACTIVITY_PER_AGENT)
@@ -447,24 +440,19 @@ export async function getAgentTeam(
     ];
   });
 
-  const scored = views.filter((v) => v.trust);
-  const lowest = scored.reduce<AgentView | null>((low, v) => (!low || v.trust!.score < low.trust!.score ? v : low), null);
-
   return {
     agents: views,
     stats: {
       total: views.length,
       active: views.filter((v) => v.enabled).length,
       working: views.filter((v) => v.status === "working").length,
-      trustAverage: scored.length ? Math.round(scored.reduce((sum, v) => sum + v.trust!.score, 0) / scored.length) : null,
-      lowestTrust: lowest ? { name: lowest.name, score: lowest.trust!.score } : null,
       monthSpendMicros: views.reduce((sum, v) => sum + v.spend.monthMicros, 0),
-      monthBudgetCents: views.reduce((sum, v) => sum + v.monthlyBudgetCents, 0),
+      monthlyCapCents: workspace.monthlyCostCapCents,
     },
   };
 }
 
-/** One agent as the Overview and the AI Team page show it live. */
+/** One agent as the AI Team page shows it live. */
 export type TeamMember = Agent & {
   status: AgentStatus;
   /** What it is doing right now, e.g. "Reviewing ACM-142" (a running run at its stage, until its stage ends). */
@@ -478,7 +466,6 @@ export type TeamMember = Agent & {
   /** Label of the active model, e.g. "Claude Sonnet 5.5". */
   model: string;
   monthSpendMicros: number;
-  monthlyBudgetCents: number;
 };
 
 const WORK_KINDS: AgentActivityKind[] = ["task_assigned", "task_run", "pull_request", "issue_filed"];
@@ -568,21 +555,41 @@ async function getLiveRuns(workspace: Pick<Workspace, "id" | "name">, rows: Agen
       branch: run.branch,
       pullRequest: pr ?? null,
       brief: run.brief ?? null,
-      review: run.review ?? null,
-      securityReport: run.securityReport ?? null,
-      approval: run.approval ?? null,
+      difficulty: isDifficulty(run.difficulty) ? run.difficulty : null,
       testReport: run.testReport ?? null,
+      reviewerReport: run.reviewerReport ?? null,
       stages,
     };
   });
 }
 
 /**
- * Every agent with its live status, plus the runs in flight, for the Overview and the AI Team page (polled).
+ * The latest tool call of each stage in the runs' current round, keyed `<runId>:<stage>` (analysis runs once: any round).
+ * Read-only. Steps carry tool names and targets only (agent_run_steps never stores content).
+ */
+async function getLastActions(runs: { id: number; reworkRounds: number }[]) {
+  const last = new Map<string, LiveAction>();
+  if (!runs.length) return last;
+  const steps = await db
+    .select({ runId: agentRunSteps.runId, stage: agentRunSteps.stage, round: agentRunSteps.round, tool: agentRunSteps.tool, target: agentRunSteps.target })
+    .from(agentRunSteps)
+    .where(and(inArray(agentRunSteps.runId, runs.map((run) => run.id)), ne(agentRunSteps.tool, "result"), ne(agentRunSteps.tool, "stopped")))
+    .orderBy(desc(agentRunSteps.createdAt), desc(agentRunSteps.turn), desc(agentRunSteps.seq));
+  for (const step of steps) {
+    const run = runs.find((r) => r.id === step.runId);
+    if (!run || !isAgentStage(step.stage) || (step.stage !== "analysis" && step.round !== run.reworkRounds)) continue;
+    const key = `${step.runId}:${step.stage}`;
+    if (!last.has(key)) last.set(key, { tool: step.tool, target: step.target });
+  }
+  return last;
+}
+
+/**
+ * Every agent with its live status, plus the runs in flight for the live process, for the AI Team page (polled).
  * Read-only: unlike getAgentTeam it never creates agents, so a role without a row yet shows its defaults (ready,
  * never active).
  */
-export async function getTeamOverview(workspace: Pick<Workspace, "id" | "name" | "agentMergeMode">) {
+export async function getTeamOverview(workspace: Pick<Workspace, "id" | "name" | "agentMergeMode" | "monthlyCostCapCents">) {
   const { start } = monthWindow();
   const prefix = taskKeyPrefix(workspace.name);
 
@@ -606,9 +613,12 @@ export async function getTeamOverview(workspace: Pick<Workspace, "id" | "name" |
         number: tasks.number,
         title: tasks.title,
         startedAt: agentRuns.startedAt,
+        branch: agentRuns.branch,
+        pr: pullRequests.number,
       })
       .from(agentRuns)
       .innerJoin(tasks, eq(tasks.id, agentRuns.taskId))
+      .leftJoin(pullRequests, eq(pullRequests.runId, agentRuns.id))
       .where(and(eq(agentRuns.workspaceId, workspace.id), eq(agentRuns.status, "running")))
       .orderBy(agentRuns.startedAt),
     db
@@ -624,35 +634,31 @@ export async function getTeamOverview(workspace: Pick<Workspace, "id" | "name" |
   const outOfCredit = broke && rows.some((row) => modelProvider(activeAgentModel(row)) === broke) ? broke : null;
   const catalog = await getModelCatalog();
 
-  const [ended, runs] = await Promise.all([getEndedStages(runningRows), getLiveRuns(workspace, rows)]);
+  const [ended, lastActions, runs] = await Promise.all([getEndedStages(runningRows), getLastActions(runningRows), getLiveRuns(workspace, rows)]);
   const current = new Map<AgentKey, { label: string; task: NonNullable<TeamMember["task"]>; doing: string | null }>();
   for (const run of runningRows) {
     if (!isRunStage(run.stage)) continue;
     const key = `${prefix}-${run.number}`;
-    const live = runs.find((r) => r.runId === run.id);
     for (const agent of workingAgents(run.stage, ended.get(run.id) ?? [])) {
       if (current.has(agent)) continue;
       const { verb } = STAGE_META[AGENT_STAGE[agent]];
       current.set(agent, {
         label: `${verb} ${key}`,
         task: { key, title: run.title, startedAt: run.startedAt },
-        doing: live ? agentDoingSentence(agent, live) : null,
+        doing: agentDoingSentence(agent, { key, pullRequest: run.pr, branch: run.branch }, lastActions.get(`${run.id}:${AGENT_STAGE[agent]}`)),
       });
     }
   }
 
   let monthSpendMicros = 0;
-  let monthBudgetCents = 0;
   const members = AGENT_KEYS.map((key): TeamMember => {
     const row = rows.find((r) => r.key === key);
     const spent = row ? (spendRows.find((s) => s.agentId === row.id)?.total ?? 0) : 0;
-    const budgetCents = row?.monthlyBudgetCents ?? AGENT_ROLES[key].defaults.monthlyBudgetUsd * 100;
     monthSpendMicros += spent;
-    monthBudgetCents += budgetCents;
     const working = current.get(key);
     const last = row ? lastRows.find((l) => l.agentId === row.id) : undefined;
     const status: AgentStatus =
-      row && !row.enabled ? "paused" : spent >= budgetCents * 10_000 ? "over_budget" : working ? "working" : "ready";
+      row && !row.enabled ? "paused" : working ? "working" : "ready";
     return {
       ...getAgent(key)!,
       status,
@@ -662,11 +668,10 @@ export async function getTeamOverview(workspace: Pick<Workspace, "id" | "name" |
       lastAction: last ? { title: last.title, at: last.at } : null,
       model: catalogLabel(catalog, row ? activeAgentModel(row) : roleDefaultModel(catalog, key, "openai")),
       monthSpendMicros: spent,
-      monthlyBudgetCents: budgetCents,
     };
   });
 
-  return { members, monthSpendMicros, monthBudgetCents, outOfCredit, runs, mergeMode: parseMergeMode(workspace.agentMergeMode) };
+  return { members, monthSpendMicros, monthlyCapCents: workspace.monthlyCostCapCents, outOfCredit, runs, mergeMode: parseMergeMode(workspace.agentMergeMode) };
 }
 
 export type TeamOverview = Awaited<ReturnType<typeof getTeamOverview>>;
@@ -677,13 +682,11 @@ export type AgentConfigInput = {
   description: string;
   instructions: string;
   model: AgentModelId;
-  permissions: PermissionId[];
-  monthlyBudgetCents: number;
   maxTurns: number;
   enabled: boolean;
 };
 
-export type AgentConfigField = "description" | "instructions" | "model" | "permissions" | "budget" | "maxTurns";
+export type AgentConfigField = "description" | "instructions" | "model" | "maxTurns";
 
 export type ParseResult =
   | { ok: true; value: AgentConfigInput }
@@ -706,14 +709,6 @@ export function parseAgentConfigInput(raw: unknown): ParseResult {
   // The shape only: whether the catalog offers it is checked by the save (saveAgentAction).
   if (!isModelId(input.model)) errors.model = "Choose a model.";
 
-  const permissions = Array.isArray(input.permissions) ? [...new Set(input.permissions.filter(isPermissionId))] : [];
-  if (!permissions.length) errors.permissions = "Grant at least one permission.";
-
-  const budget = typeof input.monthlyBudgetUsd === "number" ? input.monthlyBudgetUsd : Number.NaN;
-  if (!Number.isFinite(budget) || budget < BUDGET_MIN_USD || budget > BUDGET_MAX_USD) {
-    errors.budget = `Set a budget between $${BUDGET_MIN_USD} and $${BUDGET_MAX_USD.toLocaleString()}.`;
-  }
-
   const maxTurns = typeof input.maxTurns === "number" ? input.maxTurns : Number.NaN;
   if (!Number.isInteger(maxTurns) || maxTurns < MAX_TURNS_MIN || maxTurns > MAX_TURNS_MAX) {
     errors.maxTurns = `Allow between ${MAX_TURNS_MIN} and ${MAX_TURNS_MAX} turns.`;
@@ -726,38 +721,24 @@ export function parseAgentConfigInput(raw: unknown): ParseResult {
       description,
       instructions,
       model: input.model as string,
-      permissions,
-      monthlyBudgetCents: Math.round(budget * 100),
       maxTurns,
       enabled: input.enabled !== false,
     },
   };
 }
 
-/** "Instructions, model (GPT-6.1 Sol → GPT-6 Luna), permissions (+Web research)" — for the activity log. */
+/** "Instructions, model (GPT-6.1 Sol → GPT-6 Luna)" — for the activity log. */
 function describeChanges(row: AgentRow, next: AgentConfigInput, catalog: ModelCatalog) {
   const modelLabel = (id: string) => catalogLabel(catalog, id);
   const changes: string[] = [];
   if (row.description !== next.description) changes.push("description");
   if (row.instructions !== next.instructions) changes.push("instructions");
   if (row.model !== next.model) changes.push(`model (${modelLabel(row.model)} → ${modelLabel(next.model)})`);
-  const added = next.permissions.filter((s) => !row.permissions.includes(s));
-  const removed = row.permissions.filter((s) => !next.permissions.includes(s as PermissionId)) as PermissionId[];
-  if (added.length || removed.length) {
-    const parts = [...added.map((s) => `+${PERMISSION_BY_ID[s].name}`), ...removed.filter(isPermissionId).map((s) => `−${PERMISSION_BY_ID[s].name}`)];
-    changes.push(`permissions (${parts.join(", ")})`);
-  }
-  if (row.monthlyBudgetCents !== next.monthlyBudgetCents) {
-    changes.push(`budget (${formatCents(row.monthlyBudgetCents)} → ${formatCents(next.monthlyBudgetCents)})`);
-  }
   if (agentMaxTurns(row) !== next.maxTurns) changes.push(`max turns (${agentMaxTurns(row)} → ${next.maxTurns})`);
   return changes;
 }
 
-/**
- * Saves the dialog's configuration. When anything the trust score depends on changes, the rule scan re-runs so
- * the score never describes a configuration that no longer exists.
- */
+/** Saves the dialog's configuration and logs what changed. */
 export async function updateAgentConfig(workspaceId: number, key: AgentKey, input: AgentConfigInput) {
   const row = await getAgentRow(workspaceId, key);
   if (!row) return null;
@@ -765,11 +746,6 @@ export async function updateAgentConfig(workspaceId: number, key: AgentKey, inpu
   if (!provider) return null;
 
   const changes = describeChanges(row, input, await getModelCatalog());
-  const trustInputsChanged =
-    row.instructions !== input.instructions ||
-    row.monthlyBudgetCents !== input.monthlyBudgetCents ||
-    row.permissions.join() !== input.permissions.join();
-  const report = trustInputsChanged ? scanAgentRules({ key, ...input, skills: await getTrustSkills(row.id) }) : null;
   const now = new Date();
 
   await db
@@ -779,18 +755,16 @@ export async function updateAgentConfig(workspaceId: number, key: AgentKey, inpu
       // Remembered per provider, so a provider switch and back keeps this choice.
       providerModels: { ...row.providerModels, [provider]: input.model },
       updatedAt: now,
-      ...(report ? { trustScore: report.score, trustReport: report, trustScannedAt: now } : {}),
     })
     .where(eq(agents.id, row.id));
 
   if (changes.length) {
-    const scoreNote = report && row.trustScore !== null && report.score !== row.trustScore ? ` Trust score ${row.trustScore} → ${report.score}.` : "";
     await logAgentActivity({
       workspaceId,
       agentId: row.id,
       kind: "configured",
       title: "Configuration updated",
-      detail: `Changed ${changes.join(", ")}.${scoreNote}`,
+      detail: `Changed ${changes.join(", ")}.`,
     });
   }
   if (row.enabled !== input.enabled) {
@@ -853,47 +827,12 @@ export async function moveAgentsToProvider(workspaceId: number, from: AgentProvi
   return moved;
 }
 
-/**
- * Re-runs the rule-based trust scan on the saved configuration after something it weighs changed outside the
- * dialog (a skill switched on or off, a new skill version). Returns the new score, or null when nothing was rescanned.
- */
-export async function refreshRuleTrust(row: AgentRow) {
-  if (!isAgentKey(row.key)) return null;
-  const report = scanAgentRules({
-    key: row.key,
-    instructions: row.instructions,
-    permissions: row.permissions.filter(isPermissionId),
-    monthlyBudgetCents: row.monthlyBudgetCents,
-    skills: await getTrustSkills(row.id),
-  });
-  await db
-    .update(agents)
-    .set({ trustScore: report.score, trustReport: report, trustScannedAt: new Date(report.scannedAt) })
-    .where(eq(agents.id, row.id));
-  return report.score;
-}
-
-export async function saveTrustScan(row: AgentRow, report: TrustReport, costMicros: number) {
-  await db
-    .update(agents)
-    .set({ trustScore: report.score, trustReport: report, trustScannedAt: new Date(report.scannedAt) })
-    .where(eq(agents.id, row.id));
-  await logAgentActivity({
-    workspaceId: row.workspaceId,
-    agentId: row.id,
-    kind: "scan",
-    title: `Trust scan: ${report.score}/100${report.mode === "ai" ? " (AI-assisted)" : ""}`,
-    detail: report.summary,
-    costMicros,
-  });
-}
-
 // ── Running ────────────────────────────────────────────────────────────────────
 
 /**
- * Whether an agent may take on work now (a card, or the librarian's run for the Lead): it must be enabled and under
- * this month's budget. `onPlan`: its stage goes through the owner's plan on this computer, which spends nothing, so the
- * budget doesn't apply (max turns is the brake).
+ * Whether an agent may take on work now (a card, or the librarian's run for the Lead): it must be enabled and the
+ * workspace under its monthly cap. `onPlan`: its stage goes through the owner's plan on this computer, which spends no
+ * money, so the cap doesn't apply (max turns is the brake).
  */
 export async function checkAgentCanRun(workspaceId: number, key: AgentKey, { onPlan = false } = {}) {
   await ensureDefaultAgents(workspaceId);
@@ -901,8 +840,11 @@ export async function checkAgentCanRun(workspaceId: number, key: AgentKey, { onP
   const name = AGENT_ROLES[key].name;
   if (!row) return { ok: false as const, reason: "missing" as const, error: `${name} isn't set up for this workspace.` };
   if (!row.enabled) return { ok: false as const, reason: "paused" as const, error: `${name} is paused. Resume it on the AI Team page to run cards.` };
-  if (!onPlan && (await monthSpendMicros(row.id)) >= row.monthlyBudgetCents * 10_000) {
-    return { ok: false as const, reason: "budget" as const, error: `${name} has used this month's budget. Raise it on the AI Team page to run cards.` };
+  if (!onPlan) {
+    const [workspace] = await db.select({ cap: workspaces.monthlyCostCapCents }).from(workspaces).where(eq(workspaces.id, workspaceId));
+    if (workspace?.cap != null && (await workspaceMonthSpendMicros(workspaceId)) >= workspace.cap * MICROS_PER_CENT) {
+      return { ok: false as const, reason: "budget" as const, error: monthCapRefusal(workspace.cap) };
+    }
   }
   return { ok: true as const, row };
 }

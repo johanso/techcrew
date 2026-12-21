@@ -9,13 +9,18 @@ import { catalogLabel } from "@/lib/model-catalog-config";
 import { VISUAL_REFERENCE_KINDS } from "@/lib/reference-config";
 import {
   ACTIVE_RUN_STATUSES,
-  STAGE_META,
+  RISK_LEVELS,
+  LOGGED_STAGE_META,
   isAgentStage,
+  isLoggedStage,
+  isDifficulty,
   isRunStage,
   isRunStatus,
   workingAgents,
   type AgentStage,
   type BoardCardRun,
+  type LoggedStage,
+  type RiskLevel,
   type RunFailure,
   type RunStage,
   type RunStatus,
@@ -26,6 +31,8 @@ import { ciForRound, type CiResult } from "@/lib/ci-gate";
 import { parseRunWaiting, type RunWaiting } from "@/lib/cli-agents-config";
 import { removeRunWorkdir } from "@/lib/cli";
 import { isUniqueViolation } from "@/lib/db-errors";
+import { removeRunWorktree } from "@/lib/git-workspace";
+import { gateLine, gateOf } from "@/lib/merge-gate";
 import { removeRunSandbox } from "@/lib/sandbox";
 import { parseRunPreview, previewUrl } from "@/lib/sandbox/config";
 import { stopRunPreview } from "@/lib/sandbox/preview";
@@ -116,6 +123,8 @@ function releaseRunResources(runId: number, status: RunStatus) {
   // working folder of its CLI sessions on this computer.
   void removeRunSandbox(runId);
   void removeRunWorkdir(runId);
+  // The Builder's git worktree: its round was pushed, the next run makes its own.
+  void removeRunWorktree(runId);
   // The preview outlives the run while its pull request waits (awaiting_merge) or stays open after a failure, until
   // it's merged or closed or two hours pass; a stopped or merged run leaves nothing to look at.
   if (status === "cancelled" || status === "completed") {
@@ -205,8 +214,14 @@ export async function getLatestRuns(workspaceId: number) {
       reworkRounds: agentRuns.reworkRounds,
       preview: agentRuns.preview,
       waiting: agentRuns.waiting,
+      difficulty: agentRuns.difficulty,
       prNumber: pullRequests.number,
       prUrl: pullRequests.url,
+      prGate: pullRequests.gate,
+      prTests: pullRequests.testStatus,
+      prReview: pullRequests.reviewStatus,
+      prRisk: pullRequests.risk,
+      prMergeError: pullRequests.mergeError,
     })
     .from(agentRuns)
     .leftJoin(pullRequests, eq(pullRequests.runId, agentRuns.id))
@@ -222,10 +237,22 @@ export async function getLatestRuns(workspaceId: number) {
       stage: isRunStage(row.stage) ? row.stage : null,
       error: row.error,
       failure: row.failure ?? null,
-      pullRequest: row.prNumber !== null && row.prUrl ? { number: row.prNumber, url: row.prUrl } : null,
+      pullRequest:
+        row.prNumber !== null && row.prUrl
+          ? {
+              number: row.prNumber,
+              url: row.prUrl,
+              gate: gateLine(gateOf(row.prGate))?.text ?? null,
+              testStatus: row.prTests === "passed" || row.prTests === "failed" ? row.prTests : "pending",
+              reviewStatus: row.prReview === "approved" || row.prReview === "changes_requested" ? row.prReview : "pending",
+              risk: (RISK_LEVELS as readonly string[]).includes(row.prRisk ?? "") ? (row.prRisk as RiskLevel) : null,
+              mergeError: row.prMergeError,
+            }
+          : null,
       ci: ciForRound(row.ci, row.reworkRounds)?.state ?? null,
       preview: runningPreviewUrl(row.preview),
       waiting: parseRunWaiting(row.waiting),
+      difficulty: isDifficulty(row.difficulty) ? row.difficulty : null,
     });
   }
   return byTask;
@@ -466,7 +493,8 @@ export async function getStepScreenshotKey(ownerId: number, runId: number, stepI
 }
 
 export type RunLogStage = {
-  stage: AgentStage;
+  /** A current stage, or a retired one (security, approval) in a run from before the restructure. */
+  stage: LoggedStage;
   round: number;
   agent: AgentKey;
   model: AgentModelId | null;
@@ -497,11 +525,12 @@ export type RunLog = {
   ci: CiResult[];
 };
 
+// resolve_conflict: older runs (before the local worktree).
 const WRITE_TOOLS = new Set(["write_file", "replace_in_file", "delete_file", "resolve_conflict"]);
 
 /**
- * The card's latest run with what each stage did, grouped in the order the stages started (the parallel review and
- * security stages interleave by time, each in its own group). Null if never run.
+ * The card's latest run with what each stage did, grouped in the order the stages started (older runs' parallel review
+ * and security stages interleave by time, each in its own group). Null if never run.
  */
 export async function getTaskRunLog(workspaceId: number, taskId: number): Promise<RunLog | null> {
   const [run] = await db
@@ -521,13 +550,13 @@ export async function getTaskRunLog(workspaceId: number, taskId: number): Promis
   const catalog = await getModelCatalog();
   const stages: RunLogStage[] = [];
   for (const row of rows) {
-    if (!isAgentStage(row.stage)) continue;
+    if (!isLoggedStage(row.stage)) continue;
     let group = stages.find((g) => g.stage === row.stage && g.round === row.round);
     if (!group) {
       group = {
         stage: row.stage,
         round: row.round,
-        agent: STAGE_META[row.stage].agent,
+        agent: LOGGED_STAGE_META[row.stage].agent,
         model: (row.model as AgentModelId | null) ?? null,
         modelLabel: row.model ? catalogLabel(catalog, row.model) : null,
         turns: 0,

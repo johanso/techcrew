@@ -1,7 +1,8 @@
-import { ActivityIcon, BlocksIcon, CircleAlertIcon, CpuIcon, KeyRoundIcon, LibraryBigIcon, ListTodoIcon, SlidersHorizontalIcon, TerminalIcon } from "lucide-react";
+import { ActivityIcon, CircleAlertIcon, CpuIcon, KeyRoundIcon, LibraryBigIcon, ListTodoIcon, SlidersHorizontalIcon, TerminalIcon } from "lucide-react";
 
-import { AgentPortrait, AgentStatusBadge, BudgetMeter, TrustChip } from "@/components/ai-team/agent-visuals";
+import { AgentPortrait, AgentStatusBadge } from "@/components/ai-team/agent-visuals";
 import { Button } from "@/components/ui/button";
+import { formatMicros } from "@/lib/agent-config";
 import type { AgentView, TeamMember } from "@/lib/agents";
 import { ROUTE_LABEL, type AgentRoute } from "@/lib/cli-agents-config";
 import { cn } from "@/lib/utils";
@@ -18,7 +19,7 @@ function WorkingDots() {
 }
 
 /**
- * One agent on the AI Team page: identity, status, what it's set up with, budget use and its two actions. `live` is
+ * One agent on the AI Team page: identity, status, what it's set up with, spend this month and its two actions. `live` is
  * the polled status (LiveTeamProvider): while the agent works, the card says on which card and what it's doing.
  */
 export function AgentCard({
@@ -88,20 +89,11 @@ export function AgentCard({
               </span>
             </li>
           )}
-          <li className="flex items-center gap-1.5" title="What the agent may do">
-            <BlocksIcon className="size-3.5" />
-            <span>
-              Permissions · <span className="font-medium text-foreground tabular-nums">{agent.permissions.length}</span>
-            </span>
-          </li>
           <li className="flex items-center gap-1.5" title="Knowledge the agent reads while it works">
             <LibraryBigIcon className="size-3.5" />
             <span>
               Skills · <span className="font-medium text-foreground tabular-nums">{agent.skillIds.length}</span>
             </span>
-          </li>
-          <li>
-            <TrustChip score={agent.trust?.score ?? null} />
           </li>
           {agent.openTasks > 0 && (
             <li className="flex items-center gap-1.5" title="Assigned cards not done yet">
@@ -114,7 +106,7 @@ export function AgentCard({
           )}
         </ul>
 
-        {/* An agent on the owner's plan here adds no API spend, so a budget means nothing on this computer. */}
+        {/* An agent on the owner's plan here adds no API spend, so there is nothing to spend on this computer. */}
         {route && route !== "api" ? (
           <div className="mt-auto flex flex-col gap-1 rounded-lg bg-muted/50 p-3 ring-1 ring-border/60">
             <p className="eyebrow text-muted-foreground">Usage</p>
@@ -122,8 +114,8 @@ export function AgentCard({
           </div>
         ) : (
           <div className="mt-auto flex flex-col gap-2 rounded-lg bg-muted/50 p-3 ring-1 ring-border/60">
-            <p className="eyebrow text-muted-foreground">Monthly budget</p>
-            <BudgetMeter spentMicros={agent.spend.monthMicros} budgetCents={agent.monthlyBudgetCents} />
+            <p className="eyebrow text-muted-foreground">Spent this month</p>
+            <p className="text-base font-bold tabular-nums">{formatMicros(agent.spend.monthMicros)}</p>
           </div>
         )}
       </div>

@@ -38,7 +38,7 @@ export default async function WorkspacesPage() {
           {workspaces.map((workspace) => (
             <li key={workspace.id} className="border-b border-border/70 last:border-b-0">
               <Link
-                href={`/dashboard/${workspace.id}`}
+                href={`/dashboard/${workspace.id}/board`}
                 className="group flex items-center gap-4 p-4 transition-colors outline-none hover:bg-accent focus-visible:bg-accent sm:p-5"
               >
                 <WorkspaceAvatar icon={workspace.icon} logoSrc={workspaceLogoSrc(workspace)} />
